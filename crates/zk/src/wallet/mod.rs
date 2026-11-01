@@ -18,6 +18,8 @@ use crate::{
 	gadgets::merkle::MerklePath,
 };
 
+pub mod note_cipher;
+
 #[cfg(test)]
 mod tests;
 

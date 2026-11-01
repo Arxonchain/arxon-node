@@ -1,4 +1,4 @@
-﻿//! Wallet Halo2 proving (keys, shield, private transfer, unshield).
+//! Wallet Halo2 proving (keys, shield, private transfer, unshield).
 //! The HTTP binary and the browser WASM crate both call this.
 
 use arxon_zk::circuits::{C1Circuit, C2Circuit, C3Circuit};
@@ -11,15 +11,14 @@ use arxon_zk::primitives::{
 	SHIELDED_UNIT,
 };
 use arxon_zk::prove;
+use arxon_zk::wallet::note_cipher::{encrypt_note, NotePlain, NOTE_NONCE_LEN};
 use arxon_zk::wallet::{
-	balance_witness, output_witnesses, spend_witnesses, BundleContext, Note, OutputNote,
-	SpendNote, SpendingKey,
+	balance_witness, output_witnesses, spend_witnesses, BundleContext, Note, OutputNote, SpendNote,
+	SpendingKey,
 };
 use arxon_zk::Fp;
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-
-const DUMMY_NOTE: &[u8] = b"arxon-note-v1";
 
 /// Load C1/C2/C3 proving keys into the process cache.
 pub fn warm_keys() {
@@ -179,7 +178,9 @@ fn parse_wei(s: &str) -> Result<u128, String> {
 
 fn to_units(wei: u128) -> Result<u64, String> {
 	if wei == 0 || wei % SHIELDED_UNIT != 0 {
-		return Err("amount must be a positive multiple of 1e9 base units (1 shielded unit)".into());
+		return Err(
+			"amount must be a positive multiple of 1e9 base units (1 shielded unit)".into(),
+		);
 	}
 	u64::try_from(wei / SHIELDED_UNIT).map_err(|_| "amount too large".into())
 }
@@ -206,7 +207,21 @@ fn digest_of(token: Option<&str>, fields: &BundleFields<'_>) -> Result<FieldByte
 	}
 }
 
-fn output_json(out: &OutputNote, mask: u8) -> OutputJson {
+fn encrypt_output(out: &OutputNote) -> Vec<u8> {
+	let mut nonce = [0u8; NOTE_NONCE_LEN];
+	OsRng.fill_bytes(&mut nonce);
+	encrypt_note(
+		&NotePlain {
+			pk: fp_to_bytes(&out.note.pk).0,
+			amount: out.note.amount,
+			rho: fp_to_bytes(&out.note.rho).0,
+			blinding: fp_to_bytes(&out.blinding).0,
+		},
+		&nonce,
+	)
+}
+
+fn output_json(out: &OutputNote, mask: u8, encrypted: &[u8]) -> OutputJson {
 	let revealed_receiver = if hides_receiver(mask) {
 		FieldBytes::ZERO
 	} else {
@@ -222,7 +237,7 @@ fn output_json(out: &OutputNote, mask: u8) -> OutputJson {
 		cv: hex_field(&out.cv_bytes()),
 		revealed_receiver: hex_field(&revealed_receiver),
 		revealed_amount: hex_field(&revealed_amount),
-		encrypted_note: hex_bytes(DUMMY_NOTE),
+		encrypted_note: hex_bytes(encrypted),
 	}
 }
 
@@ -272,7 +287,7 @@ pub fn shield(req: ShieldReq) -> Result<ShieldRes, String> {
 	let out = OutputNote::new(sk.pk(), units, &mut rng);
 	let cm = out.cm_bytes();
 	let cv = out.cv_bytes();
-	let encrypted = DUMMY_NOTE.to_vec();
+	let encrypted = encrypt_output(&out);
 	let digest = digest_of(
 		req.token.as_deref(),
 		&BundleFields {
@@ -312,7 +327,7 @@ pub fn shield(req: ShieldReq) -> Result<ShieldRes, String> {
 		amount_wei: wei.to_string(),
 		mask_bits: req.mask_bits,
 		expiry_block: req.expiry_block,
-		outputs: vec![output_json(&out, req.mask_bits)],
+		outputs: vec![output_json(&out, req.mask_bits, &encrypted)],
 		proofs,
 		note: secrets_of(&out),
 	})
@@ -370,7 +385,7 @@ fn prove_spend_bundle(
 	let commitments: Vec<FieldBytes> = outputs.iter().map(|o| o.cm_bytes()).collect();
 	let cv_inputs: Vec<FieldBytes> = spends.iter().map(|s| s.cv_bytes()).collect();
 	let cv_outputs: Vec<FieldBytes> = outputs.iter().map(|o| o.cv_bytes()).collect();
-	let enc: Vec<Vec<u8>> = outputs.iter().map(|_| DUMMY_NOTE.to_vec()).collect();
+	let enc: Vec<Vec<u8>> = outputs.iter().map(encrypt_output).collect();
 	let enc_refs: Vec<&[u8]> = enc.iter().map(|e| e.as_slice()).collect();
 	let digest = digest_of(
 		token,
@@ -399,15 +414,16 @@ fn prove_spend_bundle(
 		transparent_out,
 	};
 	let mut proofs = empty_proofs();
-	let spend_proof = prove::<C3Circuit>(&spend_witnesses(spends, &ctx), OsRng).map_err(|e| e.to_string())?;
+	let spend_proof =
+		prove::<C3Circuit>(&spend_witnesses(spends, &ctx), OsRng).map_err(|e| e.to_string())?;
 	proofs.spend = hex_bytes(&spend_proof);
 	if !outputs.is_empty() {
-		let output_proof =
-			prove::<C1Circuit>(&output_witnesses(outputs, &ctx), OsRng).map_err(|e| e.to_string())?;
+		let output_proof = prove::<C1Circuit>(&output_witnesses(outputs, &ctx), OsRng)
+			.map_err(|e| e.to_string())?;
 		proofs.output = hex_bytes(&output_proof);
 	}
-	let balance_proof =
-		prove::<C2Circuit>(&[balance_witness(spends, outputs, &ctx)], OsRng).map_err(|e| e.to_string())?;
+	let balance_proof = prove::<C2Circuit>(&[balance_witness(spends, outputs, &ctx)], OsRng)
+		.map_err(|e| e.to_string())?;
 	proofs.balance = hex_bytes(&balance_proof);
 
 	let revealed_sender = if hides_sender(mask) {
@@ -432,7 +448,11 @@ fn prove_spend_bundle(
 				revealed_sender: hex_field(&revealed_sender),
 			})
 			.collect(),
-		outputs: outputs.iter().map(|o| output_json(o, mask)).collect(),
+		outputs: outputs
+			.iter()
+			.zip(enc.iter())
+			.map(|(o, e)| output_json(o, mask, e))
+			.collect(),
 		proofs,
 		notes: outputs.iter().map(secrets_of).collect(),
 	})
@@ -498,4 +518,3 @@ pub fn unshield(req: UnshieldReq) -> Result<SpendRes, String> {
 		req.token.as_deref(),
 	)
 }
-

@@ -357,8 +357,8 @@ Next:
 
 ## Community
 
-* Website: [arxon.io](https://arxon.io)
-* Twitter: [@Arxonarx](https://twitter.com/Arxoninfra)
+* Website: [arxon.io](https://arxonchain.org)
+* Twitter: [@Arxoninfra](https://twitter.com/Arxoninfra)
 * Mining app: [arxonchain.xyz](https://arxonchain.xyz)
 
 ## License

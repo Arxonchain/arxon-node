@@ -5,4 +5,5 @@ exec /root/arxon-node/target/release/arxon-node \
 --alice \
 --validator \
 --node-key-file /root/nk \
---rpc-cors all
+--rpc-cors all \
+--blocks-pruning archive

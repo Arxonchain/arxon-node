@@ -8,6 +8,7 @@ use frame_support::{
 		tokens::{fungible::Mutate, Preservation},
 		ConstU32,
 	},
+	BoundedVec,
 };
 use pallet_evm::GasWeightMapping;
 use pallet_note_tree::{MerkleTree, TreeId};
@@ -376,6 +377,10 @@ fn selectors_match_the_documented_signatures() {
 		PCall::get_note_leaf_selectors(),
 		&[compute_selector("getNoteLeaf(uint256)")]
 	);
+	assert_eq!(
+		PCall::get_encrypted_note_selectors(),
+		&[compute_selector("getEncryptedNote(uint256)")]
+	);
 }
 
 #[test]
@@ -384,6 +389,24 @@ fn unknown_selector_reverts() {
 		precompiles()
 			.prepare_test(Alice, address(), vec![0xde, 0xad, 0xbe, 0xef])
 			.execute_reverts(|out| out.starts_with(b"Unknown selector") || !out.is_empty());
+	});
+}
+
+#[test]
+fn get_encrypted_note_returns_stored_ciphertext() {
+	new_test_ext().execute_with(|| {
+		let cv = FieldBytes::from_u64(9);
+		let cipher = BoundedVec::truncate_from(vec![7u8; 16]);
+		pallet_privacy::EncryptedNotes::<Runtime>::insert(TreeId::Note, 0u64, (cv, cipher.clone()));
+		precompiles()
+			.prepare_test(
+				Alice,
+				address(),
+				PCall::get_encrypted_note {
+					index: U256::zero(),
+				},
+			)
+			.execute_returns((H256(cv.0), UnboundedBytes::from(cipher.to_vec())));
 	});
 }
 

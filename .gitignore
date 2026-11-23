@@ -41,5 +41,11 @@ polkadot.*
 *.key
 *.p12
 secrets/
+# Operator dumps and seed-ingest helpers — never GitHub
+deploy/*.b64
+deploy/paste-chunks/
+deploy/_gen-*.js
+deploy/_rpc-ping.json
+**/relayer.env
 branding/
 *.log

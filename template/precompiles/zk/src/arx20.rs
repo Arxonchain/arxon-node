@@ -208,6 +208,7 @@ where
 	}
 
 	/// Note commitment at `index` in `token`'s tree.
+	/// Same O(n) scan as native `0x800.getNoteLeaf` until `leaf_at` is O(1).
 	#[precompile::public("getNoteLeaf(address,uint256)")]
 	#[precompile::view]
 	fn get_note_leaf(

@@ -50,13 +50,24 @@ fn authority_keys_from_hex(aura: [u8; 32], grandpa: [u8; 32]) -> (AuraId, Grandp
 	(sr25519::Public::from_raw(aura).into(), ed25519::Public::from_raw(grandpa).into())
 }
 
-fn properties() -> Properties {
+/// Client hint for `system_properties`. Not genesis storage: changing
+/// `tokenSymbol` does not recut the state root. MetaMask uses
+/// `wallet_addEthereumChain`, not this field.
+fn properties_with_symbol(symbol: &str) -> Properties {
 	let mut properties = Properties::new();
 	properties.insert("tokenDecimals".into(), (ARX_DECIMALS as u32).into());
-	properties.insert("tokenSymbol".into(), "ARX".into());
+	properties.insert("tokenSymbol".into(), symbol.into());
 	properties.insert("ss58Format".into(), SS58Prefix::get().into());
 	properties.insert("isEthereum".into(), true.into());
 	properties
+}
+
+fn properties() -> Properties {
+	properties_with_symbol("ARX")
+}
+
+fn testnet_properties() -> Properties {
+	properties_with_symbol("tARX")
 }
 
 pub fn development_config(enable_manual_seal: bool) -> ChainSpec {
@@ -102,14 +113,14 @@ pub fn development_config(enable_manual_seal: bool) -> ChainSpec {
 		.build()
 }
 
-/// Public testnet (rpc-test.arxon.io). `--dev` / Alice genesis is `development_config`.
+/// Public testnet (rpc-test.arxonchain.xyz). `--dev` / Alice genesis is `development_config`.
 /// Addresses and Aura/Grandpa hex below are **public** on-chain values, not seeds.
 pub fn local_testnet_config() -> ChainSpec {
 	ChainSpec::builder(WASM_BINARY.expect("WASM not available"), Default::default())
 		.with_name("Arxon Testnet")
 		.with_id("arxon_testnet")
 		.with_chain_type(ChainType::Live)
-		.with_properties(properties())
+		.with_properties(testnet_properties())
 		.with_genesis_config_patch(testnet_genesis(
 			// Sudo (public 0x). Secret stays offline.
 			AccountId::from(hex!("1681a02ba0008469f4380f246622e62fc170437b")),

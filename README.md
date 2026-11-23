@@ -11,16 +11,16 @@ Most blockchains force a choice between full transparency and full privacy. Arxo
 * Hide amount
 * Hide wallet balance
 
-Those four flags are enforced by six Halo2 circuits (Pasta curves, IPA, Poseidon) over a shielded pool. A private transfer is rejected unless its proofs verify against the mask the user chose. See [Selective privacy with ZK](#selective-privacy-with-zk).
+Those four flags are enforced by six Halo2 circuits (Pasta curves, IPA, Poseidon) over a shielded pool. A private transfer is rejected unless its proofs verify against the mask the user chose. See [Selective privacy with ZK](#selective-privacy-with-zk). Issued tokens that want the same flags use **ARX-20** (`docs/ARX-20.md`), not ERC-20.
 
 This is **selective privacy**: the user picks, per transaction, which of those fields to hide or reveal. The same four flags apply on the native Arxon path and on the EVM (Frontier / MetaMask / Solidity) path: one note tree, one nullifier set, one set of circuits. It is not three modes, and EVM is not left fully public.
 
-This selective disclosure model is meant to protect remittance users from exposure while keeping a path for exchanges and regulators to verify a transaction when a party chooses to disclose it.
+This selective disclosure model is meant to protect remittance users from exposure. If a user later wants to show one payment, they choose which fields to open and who sees them.
 
 ## Key Features
 
 * Sovereign L1, independent consensus (AURA + GRANDPA)
-* ARX native token, 1,000,000,000 total supply, 18 decimal places
+* ARX native token, 1,000,000,000 total supply, 18 decimal places (mainnet design cap). Public testnet chain 7171 displays **tARX**. That is a different chain; faucet units are not mainnet ARX.
 * EVM compatible: Solidity, MetaMask, Ethereum tooling (Frontier)
 * Selective privacy enforced by Halo2 proofs: shield, private transfer, unshield over a native shielded pool
 * Private transaction receipts as commitments, opened to a chosen verifier with a disclosure proof
@@ -45,8 +45,8 @@ This selective disclosure model is meant to protect remittance users from exposu
 
 | Parameter | Value |
 |---|---|
-| Chain ID (EVM) | 7171 |
-| Token Symbol | ARX |
+| Chain ID (EVM) | 7171 (public testnet) |
+| Token Symbol | tARX on testnet (mainnet ticker stays ARX) |
 | Decimals | 18 |
 | Block Time | ~6 seconds |
 | Consensus | AURA + GRANDPA |
@@ -56,15 +56,15 @@ This selective disclosure model is meant to protect remittance users from exposu
 | Block Size | 10MB |
 | Runtime spec_name | arxon |
 
-Dev and local testnet specs both use chain ID 7171. Do not use 42.
+Dev and local testnet specs both use chain ID 7171. Do not use 42. Live testnet is a sovereign L1. Faucet tARX cannot spend the future 1,000,000,000 mainnet ARX.
 
 ## Connect MetaMask
 
 1. Open MetaMask → Add Network → Add manually
-2. Network Name: `Arxon`
-3. RPC URL: `http://YOUR_NODE_IP:9944`
+2. Network Name: `Arxon Testnet`
+3. RPC URL: `http://YOUR_NODE_IP:9944` (public: `https://rpc-test.arxonchain.xyz`)
 4. Chain ID: `7171`
-5. Currency Symbol: `ARX`
+5. Currency Symbol: `tARX`
 6. Decimals: `18`
 
 ## Run a Node
@@ -142,7 +142,7 @@ Code map:
 | `template/primitives/zk-host` | `arxon-zk-host` | Host function `verify_halo2_ipa(circuit_id, vk_hash, proof, public_inputs)`. Verification never runs inside Wasm. |
 | `template/primitives/zk-runtime-api` | `arxon-zk-runtime-api` | `ArxonZkApi`: note and membership roots, anchor and nullifier lookups, circuit status. |
 | `template/pallets/{zk-verifier,nullifier-registry,note-tree,privacy,ptr}` | pallets 18, 19, 20, 13, 15 | Runtime enforcement. |
-| `template/precompiles/zk` | `pallet-evm-precompile-arxon-zk` | Precompiles `0x800` (view) and `0x801` (submit). |
+| `template/precompiles/zk` | `pallet-evm-precompile-arxon-zk` | Precompiles `0x800` (view), `0x801` (native submit), `0x802` (ARX-20). See `docs/ARX-20.md`. |
 
 ### Shielded pool
 
@@ -208,6 +208,8 @@ All methods are `view`. Gas for `verifyPrivacyProof` is the verifier weight conv
 | `getTrustRegistryRoot()` | `bytes32` membership tree root |
 | `getNoteTreeRoot()` | `bytes32` |
 | `isKnownNoteRoot(bytes32)` | `bool`. `true` for the roots of the last 65536 inserts, current one included. The empty root is not an anchor: nothing can be spent under it. |
+| `getNoteLeafCount()` | `uint256` |
+| `getNoteLeaf(uint256)` | `bytes32` commitment at that index. Implemented as a prefix scan today (O(n) per call). |
 
 The empty note tree root is `0x1ca704bf814299b9f2b8c2331355744f2f23b9ad33e794590c9153a21fca001f` and the empty membership root is `0xcb7b604832ada5c237d29fb877d9fd8a127cf14c95c1a23d0338aad69d3fe906`.
 
@@ -225,15 +227,28 @@ State-changing. Dispatches into the same `pallet_privacy` calls as the native ex
 
 ABI tuples (Solidity structs encode the same way): `Output` is `(bytes32 cm, bytes32 cv, bytes32 revealedReceiver, bytes32 revealedAmount, bytes encryptedNote)`, `Input` is `(bytes32 nullifier, bytes32 cv, bytes32 revealedSender)`, `Proofs` is `(bytes spend, bytes output, bytes balance, bytes receipt, bytes compliance)`.
 
+### EVM precompile `0x802`
+
+ARX-20 only. Caller of state-changing methods **must be the token contract**. Views take `address token`. Native ARX is never moved. Spec: `docs/ARX-20.md`, `contracts/iarx20/IARX20.sol`.
+
+| Method | Native call |
+|---|---|
+| `shield(uint256 amount, Output[] outputs, uint8 maskBits, uint256 expiryBlock, Proofs proofs)` | `privacy.shield_arx20` |
+| `unshield(address recipient, uint256 amount, bytes32 anchor, Input[] inputs, Output[] outputs, uint8 maskBits, uint256 expiryBlock, Proofs proofs)` | `privacy.unshield_arx20` |
+| `submitPrivateTransfer(...)` | `privacy.submit_private_transfer_arx20` |
+| `getNoteTreeRoot(address)` / `isKnownNoteRoot(address,bytes32)` / `getNoteLeafCount(address)` / `getNoteLeaf(address,uint256)` / `isNullifierSpent(address,bytes32)` | views on that token's tree |
+
+Live testnet RPC does not serve `0x802` until this runtime is upgraded.
+
 ### Deviations from the engineer briefing (for product sign-off)
 
 * **Value commitments** are Poseidon hashes `H_CV(amount, blinding)` instead of Pedersen commitments. Conservation is proven inside Circuit 2 by opening the four commitments, so no elliptic curve chip is needed and the circuits stay at K 9 to 11.
 * **Circuit 1 public inputs.** The nullifier moved to Circuit 3, since an output only circuit cannot prove what is spent. The "block window" is a single `expiry_block`; the pallet accepts it in `[now, now + 128]`.
 * **Note tree.** It is an append only incremental Merkle tree, not a sparse Merkle tree. Duplicate leaves are rejected, and recent roots are kept as anchors.
 * **Verifier interface.** `pallet-zk-verifier` exposes no `verify(circuit_id, proof, public_inputs)` extrinsic. It is the `VerifyProof` service that the pallets call, and it is reachable publicly through `0x800`.
-* **EVM submission** (shield, unshield and private transfers from Solidity) is `0x801`, which dispatches into the same `pallet_privacy` path as the native extrinsics. `0x800` stays view only.
+* **EVM submission** for native ARX is `0x801`. Issued ARX-20 is `0x802`. `0x800` stays view only.
 * **Fees.** The extrinsic signer pays the fee and is visible. The bundle digest excludes the signer so relayers can submit on behalf of a user. The in circuit `fee` row exists and is fixed at 0 in v1.
-* **`hide_balance`** (bit 3) has no in circuit meaning. It is recorded with the bundle mask. `HideBalanceAccounts` is a separate opt in flag set by `set_balance_visibility`, and transparent balances stay public.
+* **`hide_balance`** (bit 3) has no in circuit meaning. `HideBalanceAccounts` is stored; unshield is not blocked yet. Transparent balances stay public.
 * **Disclosure codes** are replaced by audience bound proofs (see [Disclosures](#disclosures)).
 
 ### Upgrading a running chain
@@ -306,7 +321,7 @@ Next:
 
 ## Community
 
-* Website: [arxon.io](https://arxon.io)
+* Website: [arxonchain.xyz](https://arxonchain.xyz)
 * Twitter: [@Arxonarx](https://twitter.com/Arxoninfra)
 * Mining app: [arxonchain.xyz](https://arxonchain.xyz)
 

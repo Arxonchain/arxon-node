@@ -2,7 +2,7 @@
 
 ## Title + abstract
 
-Public ledgers publish sender, receiver, amount, and balance on every transfer. Fully private systems hide those fields and then collide with exchanges and audits. Arxon is a sovereign EVM Layer 1 where the user chooses, per transaction, which of four fields to hide: sender, receiver, amount, and balance. Halo2 proofs must match that choice before state moves. Value shields into a vault, pays among notes, and unshields to a public ARX address. The public testnet at rpc-test.arxon.io already runs that loop on spec 7, chain 7171.
+Public ledgers publish sender, receiver, amount, and balance on every transfer. Fully private systems hide those fields with no way for the user to open one payment later. Arxon is a sovereign EVM Layer 1 where the user chooses, per transaction, which of four fields to hide: sender, receiver, amount, and balance. Nobody else flips those switches. Halo2 proofs must match that choice before state moves. Value shields into a vault, pays among notes, and unshields to a public ARX address. The public testnet at rpc-test.arxonchain.xyz already runs that loop on spec 7, chain 7171.
 
 ## Introduction / problem statement
 
@@ -14,7 +14,7 @@ We built that chain for people who send money first: unbanked and underbanked us
 
 Transparent Layer 1 chains give Solidity and MetaMask. Privacy there sits in mixers or stealth addresses and is not a consensus mask.
 
-Fully private Layer 1 chains prove spends and conservation. The default is opacity. Selective reveal is a viewing key or a memo, not a four flag mask that an exchange can rely on.
+Fully private Layer 1 chains prove spends and conservation. The default is opacity. Selective reveal is a viewing key or a memo, not a four flag mask the sender sets per payment. Optional later reveal of chosen fields is still the user’s choice.
 
 Private L2s and rollups put ZK execution above Ethereum. Users still depend on Ethereum liveness and bridges. Arxon is not a rollup.
 
@@ -42,7 +42,7 @@ Litepaper items, what we built, and how:
 
 **Selective four flag privacy.** Pallet 13 stores `PrivacyMask`: hide sender, hide receiver, hide amount, hide balance. Native FRAME calls and EVM calls share that mask. Circuits 1 through 6 enforce it on shield, private pay, and unshield. Flags cannot be painted onto an unrelated hash.
 
-**EVM, chain 7171.** Frontier EVM is live. Solidity, Hardhat, Foundry, Remix, and MetaMask talk to chain 7171. Standard Ethereum precompiles sit at 1 through 5. Arxon doors are 800 (view), 801 (native vault), 802 (ARX20). MetaMask can hold and send public ARX. It cannot spend vault notes; notes are owned by a Poseidon spending key, not by the public ARX address.
+**EVM, chain 7171.** Frontier EVM is live. Solidity, Hardhat, Foundry, Remix, and MetaMask talk to chain 7171. Standard Ethereum precompiles sit at 1 through 5. Arxon doors are 800 (view), 801 (native vault), 802 (ARX20). On testnet MetaMask should add symbol **tARX**. It can hold and send the native gas token. It cannot spend vault notes; notes are owned by a Poseidon spending key, not by the public address.
 
 **Consensus and fees.** Block production is AURA. Finality is GRANDPA. Slot time is about 6 seconds (`MILLISECS_PER_BLOCK` = 6000). Base fee is 0.1 Gwei. Block gas is 75 000 000. Block length cap is 10 MB. Litepaper “instant finality” is GRANDPA on that slot, not a different consensus.
 
@@ -56,15 +56,15 @@ Litepaper items, what we built, and how:
 
 - ARX20 at 802: issued token privacy. Builders who want the four flags on a token they issue burn into a per token tree, pay privately, and mint on unshield. A plain ERC20 on Arxon stays public. Native ARX never goes through 802.
 - Pallet 16 anti rug: Bronze / Silver / Gold project badges, lock durations, community alerts, sudo revoke. This is not a ZK tree.
-- Circuit 6 membership: a separate depth 16 allowlist of counterparties (exchange, merchant). A private pay may attach a proof that the paid note belongs to a registered member. Product intent is compliance for counterparties. The circuit name is TrustRegistryMembership; that name is not ARX20 and is not pallet 16.
+- Circuit 6 membership: a separate depth 16 allowlist of counterparties. A private pay may attach a proof that the paid note belongs to a registered member. This is an optional tool the user can attach; it is not a back door for someone else to watch the wallet. The circuit name is TrustRegistryMembership; that name is not ARX20 and is not pallet 16.
 
-**Relayer.** `POST /relay` submits 801 unshield and private transfer so the user’s public ARX address is not the transaction signer. The relayer pays the fee and is visible.
+**Relayer.** `POST /relay` submits 801 unshield and private transfer so the user’s public ARX address is not the transaction signer. On private pay and unshield the user pays a private fee from the note while the relayer stays `tx.from`; testnet today that fee is 0 and the relayer is subsidized. Shield and public send already pay public gas from the user address. The vault does not pay the relayer yet.
 
-**Mining ARX P.** Pallet 12: `register_miner`, root `credit_points`. The mining app at arxonchain.xyz (web and Play; iOS later) awards ARX P off chain; the pallet records points. Pallet 14 `claim_arx` records a claim against a snapshot. It does not yet move ARX. That payout is ARX P conversion at mainnet launch.
+**Mining ARX P.** Pallet 12: `register_miner`, root `credit_points`. The mining app at arxonchain.xyz (web and Play; iOS later) awards ARX P off chain; the pallet records points. Pallet 14 `claim_arx` records a claim against a snapshot. It does not yet move ARX. That payout is ARX P conversion at mainnet launch. Testnet campaign in the Arxon app: complete Shield, Private pay, Unshield to your public balance, and Unshield to another public address in one day, and the mining app credits 25000 ARX P once for that set. Extra txs the same day do not stack this daily cap.
 
 **Mobile wallet.** arxon-mobile is the Arxon door: keys on device, four flags on send, vault notes, shield / private pay / unshield against 7171. Mining lives in the mining app at arxonchain.xyz.
 
-**Public testnet.** rpc-test.arxon.io, scan.arxon.io, app.arxon.io. Spec 7. Faucet on the relayer. This is not mainnet. One operator set runs it.
+**Public testnet.** rpc-test.arxonchain.xyz, scan.arxonchain.xyz, app.arxonchain.xyz. Spec 7. Faucet on the relayer drips **tARX** (same 18 decimals, native gas/vault token). Worthless. Not the 1,000,000,000 mainnet ARX. Holding tARX does not mean you hold that 1B. Different chain. Same as Sepolia ETH vs Ethereum ETH. One operator set runs it.
 
 **Post quantum accounts.** Pallet 17, ML-DSA-65, opt in `quantum_dispatch`. Independent of Halo2.
 
@@ -95,6 +95,18 @@ Public testnet is on spec 7, chain 7171, producing blocks on the 6 second slot.
 
 `make measure-zk` on a 24 thread developer laptop: wallet proving 130 to 500 ms per proof. Single instance proofs 3456 to 3584 bytes (two instance proofs up to 5088), under the 5 KB target. Nodes verify single threaded: 10 to 31 ms per proof (Circuit 3 at the high end). Note tree insert about 3.6 ms. A 2 in / 2 out private transfer is about 61 ms of ref time on that machine. Verifying key hashes are frozen and checked by every node.
 
+Measured on one phone, Arxon public testnet, Halo2 WASM in the wallet. Not a SLA. Not an average. Not a laptop. Not mainnet.
+
+| Call | Prove | In block |
+| --- | --- | --- |
+| Shield | 52s | 6s |
+| Shield | 15s | 6s |
+| Unshield | 37s | 1s |
+| Unshield | 37s | 1s |
+| Private pay | 59s | 5s |
+
+In block time is inclusion after send, about one 6 second block. Prove time is the phone building the proof before send. These samples are not TPS and are not mixed with the gas ceiling below. Private pay is the wallet label Private. Amount is hidden. Relayer gas is public. Hidden 0 is not a failed send.
+
 `make test-zk-e2e` runs real proofs through the runtime: shield, relayed private transfer, unshield, receipt and disclosure, membership attestation; a tampered proof and a retargeted recipient are rejected. `make test` includes those plus MockProver constraint tests. ts-tests hit 800 and 801 on a running node.
 
 Block capacity from protocol constants, not a load test. Block gas 75 000 000, slot about 6 s, simple transfer about 21 000 gas:
@@ -121,7 +133,7 @@ Halo2, IPA, and Poseidon are assumed sound as instantiated. Frozen verifying key
 ## Use cases / benefits
 
 - People sending money: hide amount or counterparties on a remittance or salary, keep a public ARX address for cash out and listings.
-- Merchants and exchanges: optional Circuit 6 membership on a private pay, plus a receipt that can be opened later.
+- Optional receipts: the user can save a receipt and later show chosen fields to someone they pick.
 - Treasuries: public when needed, vault notes on a vendor payment.
 - Auditors with consent: verify one payment from a receipt, privately or on chain.
 - Community: mine ARX P toward a later claim that pays ARX.
@@ -155,10 +167,11 @@ We built an EVM home chain with a vault where privacy is a user chosen, proof en
 - flags / PrivacyMask: four bits, sender, receiver, amount, balance
 - shield / unshield: enter / leave the vault
 - 800 / 801 / 802: EVM view / native submit / ARX20
-- ARX: native coin, 18 decimals
+- ARX: native coin, 18 decimals (mainnet ticker)
+- tARX: testnet display ticker for the same native gas/vault token on chain 7171; not a second ERC20; not mainnet ARX
 - ARX P: mining points; claim does not pay ARX yet
 - ARX20: issued token selective privacy; a public ERC20 stays public
-- membership (Circuit 6): counterparty allowlist tree for exchanges and merchants
+- membership (Circuit 6): optional counterparty allowlist the user may attach; not a watcher for the wallet
 - pallet 16: anti rug badges, not membership, not ARX20
 - IPA: inner product argument, no trusted setup
 - Pasta: Pallas / Vesta curve cycle used by Halo2 here
@@ -175,12 +188,11 @@ We built an EVM home chain with a vault where privacy is a user chosen, proof en
 
 ### Public URLs
 
-- [https://rpc-test.arxon.io](https://rpc-test.arxon.io)
-- [https://scan.arxon.io](https://scan.arxon.io)
-- [https://app.arxon.io](https://app.arxon.io)
-- [https://arxon.io](https://arxon.io)
-- [https://arxon.io/litepaper](https://arxon.io/litepaper)
+- [https://rpc-test.arxonchain.xyz](https://rpc-test.arxonchain.xyz)
+- [https://scan.arxonchain.xyz](https://scan.arxonchain.xyz)
+- [https://app.arxonchain.xyz](https://app.arxonchain.xyz)
 - [https://arxonchain.xyz](https://arxonchain.xyz)
+- [https://arxonchain.xyz/litepaper](https://arxonchain.xyz/litepaper)
 
 ### Repo files
 

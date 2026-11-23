@@ -22,6 +22,7 @@ if ($OutDir) {
 }
 
 rustup target add wasm32-unknown-unknown | Out-Null
+$env:RUSTFLAGS = "-C target-feature=+simd128"
 cargo build -p arxon-prove-wasm --target wasm32-unknown-unknown --release
 $Wasm = Join-Path $Root "target\wasm32-unknown-unknown\release\arxon_prove_wasm.wasm"
 if (-not (Test-Path $Wasm)) {

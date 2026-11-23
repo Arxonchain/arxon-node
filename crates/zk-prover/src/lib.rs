@@ -27,6 +27,28 @@ pub fn warm_keys() {
 	let _ = proving_key::<C3Circuit>();
 }
 
+fn prove_join<A, B, FA, FB>(fa: FA, fb: FB) -> Result<(A, B), String>
+where
+	A: Send,
+	B: Send,
+	FA: FnOnce() -> Result<A, String> + Send,
+	FB: FnOnce() -> Result<B, String> + Send,
+{
+	#[cfg(target_arch = "wasm32")]
+	{
+		Ok((fa()?, fb()?))
+	}
+	#[cfg(not(target_arch = "wasm32"))]
+	{
+		std::thread::scope(|s| {
+			let left = s.spawn(fa);
+			let b = fb();
+			let a = left.join().map_err(|_| "prove thread panicked".to_string())?;
+			Ok((a?, b?))
+		})
+	}
+}
+
 #[derive(Deserialize)]
 pub struct KeysReq {
 	#[serde(default)]
@@ -316,8 +338,10 @@ pub fn shield(req: ShieldReq) -> Result<ShieldRes, String> {
 	};
 	let c1 = output_witnesses(&[out], &ctx);
 	let c2 = balance_witness(&[], &[out], &ctx);
-	let output_proof = prove::<C1Circuit>(&c1, OsRng).map_err(|e| e.to_string())?;
-	let balance_proof = prove::<C2Circuit>(&[c2], OsRng).map_err(|e| e.to_string())?;
+	let (output_proof, balance_proof) = prove_join(
+		|| prove::<C1Circuit>(&c1, OsRng).map_err(|e| e.to_string()),
+		|| prove::<C2Circuit>(&[c2], OsRng).map_err(|e| e.to_string()),
+	)?;
 	let mut proofs = empty_proofs();
 	proofs.output = hex_bytes(&output_proof);
 	proofs.balance = hex_bytes(&balance_proof);
@@ -414,16 +438,32 @@ fn prove_spend_bundle(
 		transparent_out,
 	};
 	let mut proofs = empty_proofs();
-	let spend_proof =
-		prove::<C3Circuit>(&spend_witnesses(spends, &ctx), OsRng).map_err(|e| e.to_string())?;
+	let spend_w = spend_witnesses(spends, &ctx);
+	let output_w = if outputs.is_empty() {
+		None
+	} else {
+		Some(output_witnesses(outputs, &ctx))
+	};
+	let balance_w = balance_witness(spends, outputs, &ctx);
+	let (spend_proof, rest) = prove_join(
+		move || prove::<C3Circuit>(&spend_w, OsRng).map_err(|e| e.to_string()),
+		move || {
+			prove_join(
+				move || match output_w {
+					Some(ref w) => prove::<C1Circuit>(w, OsRng)
+						.map(Some)
+						.map_err(|e| e.to_string()),
+					None => Ok(None),
+				},
+				move || prove::<C2Circuit>(&[balance_w], OsRng).map_err(|e| e.to_string()),
+			)
+		},
+	)?;
+	let (output_proof, balance_proof) = rest;
 	proofs.spend = hex_bytes(&spend_proof);
-	if !outputs.is_empty() {
-		let output_proof = prove::<C1Circuit>(&output_witnesses(outputs, &ctx), OsRng)
-			.map_err(|e| e.to_string())?;
+	if let Some(output_proof) = output_proof {
 		proofs.output = hex_bytes(&output_proof);
 	}
-	let balance_proof = prove::<C2Circuit>(&[balance_witness(spends, outputs, &ctx)], OsRng)
-		.map_err(|e| e.to_string())?;
 	proofs.balance = hex_bytes(&balance_proof);
 
 	let revealed_sender = if hides_sender(mask) {

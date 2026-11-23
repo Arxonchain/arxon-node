@@ -13,7 +13,7 @@ use crate::{
 		BOB, RELAYER, TOKEN, UNIT,
 	},
 	pallet::{Intent, ValueFlow},
-	ComplianceAttachment, Error, Event, Input, Inputs, Output, Outputs, PrivacyAsset, PrivacyMask,
+	ComplianceAttachment, EncryptedNotes, Error, Event, Input, Inputs, Output, Outputs, PrivacyAsset, PrivacyMask,
 	ProofBundle, PtrAttachment, ShieldedTxCount, TxPrivacyMask,
 };
 
@@ -468,6 +468,10 @@ fn shield_emits_note_created_with_ciphertext_and_resolved_receiver() {
 				revealed_amount: Some(42),
 				encrypted_note: BoundedVec::truncate_from(vec![1; 16]),
 			})
+		);
+		assert_eq!(
+			EncryptedNotes::<Test>::get(pallet_note_tree::TreeId::Note, 0),
+			Some((fb(2), BoundedVec::truncate_from(vec![1; 16])))
 		);
 	});
 }

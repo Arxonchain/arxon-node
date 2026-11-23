@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Local HTTP front: POST /relay submits 0x801 (private/unshield) as Baltathar; other paths proxy RPC."""
+"""Local HTTP front for the testnet box.
+
+POST /relay submits 0x801 (private / unshield) as the fee payer so the user's
+EVM from is not in the tx. Live key is env RELAYER_KEY. The Baltathar default
+is the well-known Frontier --dev account only — never the public relayer.
+
+Does not serve 0x802; ARX-20 shield/unshield/private are called on the token.
+"""
 
 from __future__ import annotations
 
@@ -12,6 +19,10 @@ from urllib.parse import urlparse
 
 LISTEN = ("127.0.0.1", 8787)
 RPC_HOST, RPC_PORT = "127.0.0.1", 9944
+EXPLORER_DIR = os.environ.get("EXPLORER_DIR") or "/root/arxon-explorer"
+DAPP_DIR = os.environ.get("DAPP_DIR") or "/root/arxon-dapp"
+START_DIR = os.environ.get("START_DIR") or "/root/arxon-start"
+PROVE_DIR = os.environ.get("PROVE_DIR") or "/root/arxon-prove-web"
 SUBMIT = "0x0000000000000000000000000000000000000801"
 CHAIN_ID = 7171
 GAS = 8_000_000
@@ -21,8 +32,16 @@ ALLOW = {"0xcda7b865", "0x6148385b"}  # submitPrivateTransfer, unshield
 MAX_BODY = 2_000_000
 WINDOW = 60.0
 MAX_PER_WINDOW = 30
+FAUCET_WEI = 10**18
+FAUCET_GAS = 21_000
+FAUCET_COOLDOWN = 24 * 3600
+FAUCET_IP_HOUR = 3
+FAUCET_HOUR_MAX = 20
 
 _hits: list[float] = []
+_faucet_addr: dict[str, float] = {}
+_faucet_ip: dict[str, list[float]] = {}
+_faucet_hour: list[float] = []
 
 
 def cors(handler: BaseHTTPRequestHandler) -> None:
@@ -64,21 +83,95 @@ def account():
 	return Account.from_key(key)
 
 
-def submit(data: str) -> str:
+def client_ip(handler: BaseHTTPRequestHandler) -> str:
+	raw = handler.headers.get("CF-Connecting-IP") or handler.headers.get("X-Forwarded-For") or handler.client_address[0] or ""
+	return str(raw).split(",")[0].strip() or "0"
+
+
+def checksum_addr(value: str) -> str:
+	from eth_utils import to_checksum_address
+
+	s = (value or "").strip()
+	if not s.startswith("0x") or len(s) != 42:
+		raise ValueError("need a 0x address")
+	int(s[2:], 16)
+	return to_checksum_address(s)
+
+
+def faucet_ok(addr: str, ip: str) -> None:
+	now = time.time()
+	last = _faucet_addr.get(addr.lower())
+	if last is not None and now - last < FAUCET_COOLDOWN:
+		left = int(FAUCET_COOLDOWN - (now - last))
+		raise ValueError("already dripped, wait %s hours" % max(1, left // 3600))
+	hits = [t for t in _faucet_ip.get(ip, []) if now - t < 3600]
+	if len(hits) >= FAUCET_IP_HOUR:
+		raise ValueError("too many faucet requests from this network")
+	hour = [t for t in _faucet_hour if now - t < 3600]
+	if len(hour) >= FAUCET_HOUR_MAX:
+		raise ValueError("faucet busy, try later")
+
+
+def faucet_mark(addr: str, ip: str) -> None:
+	now = time.time()
+	_faucet_addr[addr.lower()] = now
+	hits = [t for t in _faucet_ip.get(ip, []) if now - t < 3600]
+	hits.append(now)
+	_faucet_ip[ip] = hits
+	_faucet_hour[:] = [t for t in _faucet_hour if now - t < 3600]
+	_faucet_hour.append(now)
+
+
+def drip(to: str) -> str:
+	acct = account()
+	dest = checksum_addr(to)
+	if dest.lower() == acct.address.lower():
+		raise ValueError("faucet cannot drip to itself")
+	nonce = int(rpc("eth_getTransactionCount", [acct.address, "pending"]), 16)
+	gas_price = int(rpc("eth_gasPrice", []), 16)
+	signed = acct.sign_transaction(
+		{
+			"nonce": nonce,
+			"gasPrice": gas_price,
+			"gas": FAUCET_GAS,
+			"to": dest,
+			"value": FAUCET_WEI,
+			"data": b"",
+			"chainId": CHAIN_ID,
+		}
+	)
+	raw = getattr(signed, "raw_transaction", None) or signed.rawTransaction
+	tx_hex = raw.hex()
+	if not tx_hex.startswith("0x"):
+		tx_hex = "0x" + tx_hex
+	h = rpc("eth_sendRawTransaction", [tx_hex])
+	if not isinstance(h, str):
+		raise RuntimeError("no tx hash")
+	return h
+
+
+def account_b():
+	from eth_account import Account
+
+	key = os.environ.get("RELAYER_KEY_2")
+	if not key:
+		return None
+	return Account.from_key(key)
+
+
+def submit(data: str, acct=None) -> str:
 	if not data.startswith("0x") or len(data) < 10:
 		raise ValueError("data must be 0x-prefixed calldata")
 	sel = data[:10].lower()
 	if sel not in ALLOW:
 		raise ValueError("relayer only submits private transfer and unshield")
-	acct = account()
-	payer = acct.address
-	rpc(
-		"eth_call",
-		[{"from": payer, "to": SUBMIT, "data": data, "gas": hex(GAS)}, "latest"],
-	)
-	nonce = int(rpc("eth_getTransactionCount", [payer, "pending"]), 16)
+	# Do not eth_call the Halo2 bundle first. That re-verifies the proof
+	# (tens of seconds) before the tx even reaches the pool, then the block
+	# verifies it again. Broadcast; the chain still rejects a bad proof.
+	signer = acct or account()
+	nonce = int(rpc("eth_getTransactionCount", [signer.address, "pending"]), 16)
 	gas_price = int(rpc("eth_gasPrice", []), 16)
-	signed = acct.sign_transaction(
+	signed = signer.sign_transaction(
 		{
 			"nonce": nonce,
 			"gasPrice": gas_price,
@@ -101,8 +194,9 @@ def submit(data: str) -> str:
 
 class Handler(BaseHTTPRequestHandler):
 	def log_message(self, fmt: str, *args) -> None:
+		# Do not persist client IPs on relay/faucet access logs.
 		sys_stderr = __import__("sys").stderr
-		sys_stderr.write("%s - %s\n" % (self.address_string(), fmt % args))
+		sys_stderr.write("%s\n" % (fmt % args))
 
 	def _json(self, code: int, obj: dict) -> None:
 		blob = json.dumps(obj).encode()
@@ -118,26 +212,156 @@ class Handler(BaseHTTPRequestHandler):
 		cors(self)
 		self.end_headers()
 
+	def _host(self) -> str:
+		return (self.headers.get("Host") or "").split(":")[0].lower()
+
+	def _site(self) -> str:
+		h = self._host()
+		if h.startswith("scan."):
+			return "scan"
+		if h.startswith("app.") or h.startswith("dapp."):
+			return "dapp"
+		return "rpc"
+
 	def do_GET(self) -> None:
-		path = urlparse(self.path).path.rstrip("/") or "/"
-		if path == "/relay":
+		path = urlparse(self.path).path
+		site = self._site()
+		if site == "scan":
+			self._static(EXPLORER_DIR, path)
+			return
+		if site == "dapp":
+			self._static(DAPP_DIR, path)
+			return
+		if path.rstrip("/") == "/explorer" and not path.endswith("/"):
+			self.send_response(301)
+			self.send_header("Location", "/explorer/")
+			self.end_headers()
+			return
+		if path == "/explorer/" or path.startswith("/explorer/"):
+			self._static(EXPLORER_DIR, path[len("/explorer") :] or "/")
+			return
+		if path.rstrip("/") == "/app" and not path.endswith("/"):
+			self.send_response(301)
+			self.send_header("Location", "/app/")
+			self.end_headers()
+			return
+		if path == "/app/" or path.startswith("/app/"):
+			self._static(DAPP_DIR, path[len("/app") :] or "/")
+			return
+		if path.rstrip("/") == "/start" and not path.endswith("/"):
+			self.send_response(301)
+			self.send_header("Location", "/start/")
+			self.end_headers()
+			return
+		if path == "/start/" or path.startswith("/start/"):
+			self._static(START_DIR, path[len("/start") :] or "/")
+			return
+		if path == "/prove/" or path.startswith("/prove/"):
+			self._static(PROVE_DIR, path[len("/prove") :] or "/")
+			return
+		path = path.rstrip("/") or "/"
+		if path == "/relay" or path == "/relay-b":
 			try:
-				payer = account().address
+				acct = account_b() if path == "/relay-b" else account()
+				if acct is None:
+					self._json(503, {"error": "backup relayer is not configured"})
+					return
+				payer = acct.address
 			except Exception as e:
 				self._json(500, {"error": str(e)})
 				return
 			self._json(200, {"ok": True, "payer": payer})
 			return
-		self._proxy()
-
-	def do_POST(self) -> None:
-		path = urlparse(self.path).path.rstrip("/") or "/"
-		if path == "/relay":
-			self._relay()
+		if path == "/faucet":
+			self._json(
+				200,
+				{
+					"ok": True,
+					"amount_arx": "1",
+					"symbol": "tARX",
+					"note": "tARX on Arxon testnet. Worthless. Not the 1,000,000,000 mainnet ARX.",
+					"cooldown_sec": FAUCET_COOLDOWN,
+				},
+			)
 			return
 		self._proxy()
 
-	def _relay(self) -> None:
+	def _static(self, root_dir: str, url_path: str) -> None:
+		rel = url_path.lstrip("/")
+		if rel == "" or rel.endswith("/"):
+			rel = "index.html"
+		rel = rel.replace("\\", "/")
+		if ".." in rel.split("/"):
+			self.send_error(404)
+			return
+		root = os.path.abspath(root_dir)
+		full = os.path.abspath(os.path.join(root, rel))
+		if not full.startswith(root + os.sep) and full != root:
+			self.send_error(404)
+			return
+		if not os.path.isfile(full):
+			self.send_error(404)
+			return
+		ext = os.path.splitext(full)[1].lower()
+		types = {
+			".html": "text/html; charset=utf-8",
+			".js": "application/javascript; charset=utf-8",
+			".css": "text/css; charset=utf-8",
+			".wasm": "application/wasm",
+			".txt": "text/plain; charset=utf-8",
+		}
+		try:
+			with open(full, "rb") as f:
+				data = f.read()
+		except OSError:
+			self.send_error(404)
+			return
+		self.send_response(200)
+		cors(self)
+		self.send_header("Content-Type", types.get(ext, "application/octet-stream"))
+		self.send_header("Content-Length", str(len(data)))
+		self.send_header("Cache-Control", "no-cache")
+		self.end_headers()
+		self.wfile.write(data)
+
+	def do_POST(self) -> None:
+		if self._site() != "rpc":
+			self.send_error(405)
+			return
+		path = urlparse(self.path).path.rstrip("/") or "/"
+		if path == "/relay":
+			self._relay(account())
+			return
+		if path == "/relay-b":
+			backup = account_b()
+			if backup is None:
+				self._json(503, {"error": "backup relayer is not configured"})
+				return
+			self._relay(backup)
+			return
+		if path == "/faucet":
+			self._faucet()
+			return
+		self._proxy()
+
+	def _faucet(self) -> None:
+		n = int(self.headers.get("Content-Length") or 0)
+		if n <= 0 or n > 4096:
+			self._json(400, {"error": "bad body"})
+			return
+		try:
+			payload = json.loads(self.rfile.read(n))
+			address = checksum_addr(str(payload.get("address") or ""))
+			ip = client_ip(self)
+			faucet_ok(address, ip)
+			h = drip(address)
+			faucet_mark(address, ip)
+		except Exception as e:
+			self._json(400, {"error": str(e)})
+			return
+		self._json(200, {"hash": h})
+
+	def _relay(self, acct) -> None:
 		if limited():
 			self._json(429, {"error": "relayer busy, try again"})
 			return
@@ -150,7 +374,7 @@ class Handler(BaseHTTPRequestHandler):
 			data = payload["data"]
 			if not isinstance(data, str):
 				raise ValueError("data")
-			h = submit(data.strip())
+			h = submit(data.strip(), acct)
 		except Exception as e:
 			self._json(400, {"error": str(e)})
 			return

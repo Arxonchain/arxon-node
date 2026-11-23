@@ -1,10 +1,10 @@
 # Arxon engineer briefing
 
-Clone branch `stable2512`. Read this once before writing circuits or changing the runtime. The same text is on the GitHub Issues tab of this repository.
+Clone `feat/arx-20` for ARX-20 / `0x802` (this work). `stable2512` is the last public testnet cut without `0x802`. Read `docs/ARX-20.md` and `docs/PUSH_LOG.md` before writing circuits or changing the native pool.
 
-Status on branch `stable2512` (September 2026): the six Halo2 circuits, the three ZK pallets, the host function, the privacy and PTR rewrites, the `0x800` / `0x801` precompiles and the quantum account tests are implemented and tested. The sections below keep the original requirements and record, per item, what was delivered and where it deviates. The root `README.md` section "Selective privacy with ZK" is the user facing summary.
+Status on branch `feat/arx-20` (October 2026): the six Halo2 circuits, native pool (`0x800` / `0x801`), and **ARX-20 isolation** (`0x802`, per-token trees, token-bound digest) are in this repo. Circuits are still single-asset **on purpose**. Read `docs/ARX-20.md` and `docs/PUSH_LOG.md` before changing notes, nullifiers, or ERC-20.
 
-Remaining after this delivery: weights re-measured on reference hardware, wallet SDK and mobile prover, a key ownership proof for `register_shielded_key`, removal from the membership tree, public network keys. The post quantum items listed below are outside this delivery's scope.
+Remaining after this delivery: hide-balance **runtime** (block unshield, C2 fee from the pool), O(1) `leaf_at` / batched leaf reads, weights on reference hardware, live runtime upgrade for `0x802`, wallet SDK on public OTA, a key ownership proof for `register_shielded_key`, membership-tree removal. The post quantum items listed below are outside this delivery's scope.
 
 Upgrading the live testnet: roll the new `arxon-node` binary out to every node before `set_code` (the runtime imports the `verify_halo2_ipa` host function). Spec 2 migrates the new pallets' state; see the README section "Upgrading a running chain".
 
@@ -20,8 +20,8 @@ Upgrading the live testnet: roll the new `arxon-node` binary out to every node b
 * Polkadot SDK `stable2512`. Rust `1.88.0` in `rust-toolchain.toml`.
 * EVM via Frontier. Chain ID **7171** on both the development spec and the local testnet spec. Constant: `ARXON_EVM_CHAIN_ID` in `template/runtime/src/lib.rs`. Specs: `template/node/src/chain_spec.rs`.
 * MetaMask RPC: `http://127.0.0.1:9944`. Token symbol `ARX`, 18 decimals (`ARX_DECIMALS`, `ARX_UNIT`).
-* Standard Ethereum precompiles at `0x01` through `0x05`, plus Frontier extras at `0x400` through `0x403` (SHA3-FIPS, ECRecover public key, Curve25519 add/mul). File: `template/runtime/src/precompiles.rs`. Address `0x800` is the Arxon ZK view precompile (`template/precompiles/zk`): `verifyPrivacyProof`, `isNullifierSpent`, `getTrustRegistryRoot`, `getNoteTreeRoot`, `isKnownNoteRoot`, all view. Address `0x801` is the submission precompile: `shield`, `unshield`, `submitPrivateTransfer`, dispatching into `pallet_privacy`.
-* `--dev` genesis sudo and treasury is the well-known **Alith** test account. Aura authority is the well-known `//Alice` seed. Those keys are public. Local machines only. Do not ship this genesis as a public network.
+* Standard Ethereum precompiles at `0x01` through `0x05`, plus Frontier extras at `0x400` through `0x403` (SHA3-FIPS, ECRecover public key, Curve25519 add/mul). File: `template/runtime/src/precompiles.rs`. Address `0x800` is the Arxon ZK view precompile (`template/precompiles/zk`): `verifyPrivacyProof`, `isNullifierSpent`, `getTrustRegistryRoot`, `getNoteTreeRoot`, `isKnownNoteRoot`, `getNoteLeafCount`, `getNoteLeaf` (leaf reads are O(n) today). Address `0x801` is native submission: `shield`, `unshield`, `submitPrivateTransfer` into `pallet_privacy`. Address `0x802` is **ARX-20 only**: same three ops plus token-scoped views; `msg.sender` must be the token. Spec: `docs/ARX-20.md`, `contracts/iarx20/`.
+* `--dev` genesis sudo and treasury is the well-known **Alith** test account. Aura authority is the well-known `//Alice` seed. Those keys are public. Local machines only. Public testnet genesis (addresses + Aura/Grandpa **public** keys, not seeds) is `local_testnet_config` in the same file.
 
 ### ARX token and genesis
 
@@ -124,25 +124,26 @@ Delivered layout:
 | `template/primitives/zk-runtime-api` | `arxon-zk-runtime-api` | `ArxonZkApi` |
 | `template/pallets/zk-verifier` | `pallet-zk-verifier` | 18 |
 | `template/pallets/nullifier-registry` | `pallet-nullifier-registry` | 19 |
-| `template/pallets/note-tree` | `pallet-note-tree` | 20 (note tree depth 32 and membership tree depth 16 in one pallet, keyed by `TreeId`) |
-| `template/precompiles/zk` | `pallet-evm-precompile-arxon-zk` | `0x800` view, `0x801` submit |
+| `template/pallets/note-tree` | `pallet-note-tree` | 20 (note tree depth 32, membership depth 16, ARX-20 trees keyed by `TreeId::Arx20(H160)`) |
+| `template/precompiles/zk` | `pallet-evm-precompile-arxon-zk` | `0x800` view, `0x801` native submit, `0x802` ARX-20 |
 
 Measured on a 24 thread developer laptop (`make measure-zk`): single instance proofs are 3456 to 3584 bytes (two instance proofs up to 5088), and wallet proving takes 130 to 500 ms. Nodes verify single threaded in 10 to 31 ms per proof (benchmarked weights). Verifying key hashes are frozen in `arxon-zk-primitives::VK_HASHES`, asserted by tests, and checked by every node against the keys it builds; proof lengths are pinned per circuit and instance count and checked before the transcript is read.
 
 Deviations, for product sign-off:
 
 * Value commitments are Poseidon `cv = H_CV(amount, blinding)` instead of Pedersen. Conservation is proven inside Circuit 2 by opening the four commitments; no ECC chip, smaller circuits.
-* `0x800` stays view only as listed below. EVM submission is `0x801`, dispatching into the same `pallet_privacy` calls as the native extrinsics.
+* `0x800` stays view only as listed below. Native EVM submission is `0x801`. Issued-token submission is `0x802` (token is `msg.sender`).
 * The extrinsic signer is visible and pays the fee in v1; the bundle digest excludes the signer so relayers work. The `fee` public row is fixed at 0.
-* `hide_balance` (bit 3) has no in circuit effect. It is recorded with the bundle mask; `HideBalanceAccounts` is a separate opt in flag set by `set_balance_visibility`, and transparent balances stay public.
+* `hide_balance` (bit 3) has no in circuit effect. It is recorded with the bundle mask; `HideBalanceAccounts` is a separate opt in flag set by `set_balance_visibility`. Transparent `eth_getBalance` stays public. **Unshield is not blocked yet.** Intended model: stay in the pool, block every unshield, pay C2 `fee` from the pool (row exists, currently 0).
 * Circuit 1 carries no nullifier (Circuit 3 does) and the block window is a single `expiry_block` accepted in `[now, now + 128]`.
-* The note tree is an append only incremental Merkle tree, not a sparse Merkle tree.
+* The note tree is an append only incremental Merkle tree, not a sparse Merkle tree. `leaf_at` scans; add an index → leaf map.
 * `pallet-zk-verifier` has no `verify` extrinsic: it is the `VerifyProof` service the pallets call, reachable publicly through `0x800`.
 * One proof per circuit per bundle with up to 2 instances (2 in / 2 out), so a full private transfer is 3 proofs.
+* **ARX-20** uses the same circuits and note hash. Isolation is `TreeId::Arx20`, per-token nullifiers, `arx20_bundle_digest`, and `0x802`. Plain ERC-20 never gains shield. Native ARX never goes through `0x802`.
 
-Product model to freeze before Circuit 1: **selective privacy**. The user chooses, per transaction, which of the four fields to hide or reveal (`hide_sender`, `hide_receiver`, `hide_amount`, `hide_balance`), matching `PrivacyMask` and the litepaper. Any combination is valid. Do not collapse this into three modes (`PUBLIC` / `SEMI_PRIVATE` / `FULLY_PRIVATE`) unless product signs that change. IARX20 (draft only, not in this repo) uses the same four flags.
+Product model to freeze before Circuit 1: **selective privacy**. The user chooses, per transaction, which of the four fields to hide or reveal (`hide_sender`, `hide_receiver`, `hide_amount`, `hide_balance`), matching `PrivacyMask` and the litepaper. Any combination is valid. Do not collapse this into three modes (`PUBLIC` / `SEMI_PRIVATE` / `FULLY_PRIVATE`) unless product signs that change. IARX20 is in `contracts/iarx20/` and uses the same four flags; it is **not** ERC-20 privacy.
 
-Native Substrate extrinsics and EVM (Frontier) transactions share that one model, one note tree, one nullifier set, and the same six circuits. The EVM precompile is a second door into the same shielded pool, not a different privacy design.
+Native Substrate extrinsics and EVM (Frontier) transactions share that one model and the same six circuits. Native ARX is one note tree and one nullifier set (`0x801`). Each ARX-20 token has its own tree and nullifier set (`0x802`). The EVM precompiles are doors into those pools, not a different privacy design.
 
 Proofs must bind to chain ID **7171**, never 42. SS58 prefix 42 is an address format, not the EVM chain id.
 

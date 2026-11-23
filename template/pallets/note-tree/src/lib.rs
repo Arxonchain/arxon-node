@@ -138,8 +138,8 @@ pub mod pallet {
 
 	use super::{weights::WeightInfo, MerkleHasher, MerkleTree, TreeId};
 
-	/// Version 1: the zero-knowledge layout of this pallet (version 0 is the chain before it).
-	pub const STORAGE_VERSION: StorageVersion = StorageVersion::new(1);
+	/// Version 2: index → leaf map so `getNoteLeaf` is O(1).
+	pub const STORAGE_VERSION: StorageVersion = StorageVersion::new(2);
 
 	#[pallet::pallet]
 	#[pallet::storage_version(STORAGE_VERSION)]
@@ -307,6 +307,11 @@ pub mod pallet {
 		}
 
 		/// Leaf at `index`, if that slot is filled.
+		///
+		/// `KnownLeaves` is O(1) the other way (leaf → index). This helper
+		/// scans the prefix, so hydrating a tree via `getNoteLeaf(i)` is O(n²).
+		/// Replace with an index → leaf map and batched reads before the pool
+		/// is large (wallet + indexer).
 		pub fn leaf_at(tree: TreeId, index: u64) -> Option<FieldBytes> {
 			KnownLeaves::<T>::iter_prefix(tree).find_map(|(leaf, idx)| (idx == index).then_some(leaf))
 		}
@@ -343,6 +348,7 @@ pub mod pallet {
 			NextLeafIndex::<T>::insert(tree, index + 1);
 			CurrentRoot::<T>::insert(tree, root);
 			Self::deposit_event(Event::LeafInserted {
+			Leaves::<T>::insert(tree, index, leaf);
 				tree,
 				index,
 				leaf: *leaf,

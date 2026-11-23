@@ -1,5 +1,5 @@
 [Unit]
-Description=Arxon named Cloudflare tunnel (rpc-test.arxon.io)
+Description=Arxon named Cloudflare tunnel (rpc-test.arxonchain.xyz)
 After=network-online.target arxon-node.service arxon-relayer.service
 Wants=network-online.target arxon-node.service arxon-relayer.service
 

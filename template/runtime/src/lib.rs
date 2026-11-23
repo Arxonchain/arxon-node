@@ -148,6 +148,7 @@ pub type SignedPayload = generic::SignedPayload<RuntimeCall, SignedExtra>;
 pub type Migrations = (
 	pallet_zk_verifier::migrations::V0ToV1<Runtime>,
 	pallet_note_tree::migrations::V0ToV1<Runtime>,
+	pallet_note_tree::migrations::V1ToV2<Runtime>,
 	pallet_ptr::migrations::V0ToV1<Runtime>,
 );
 

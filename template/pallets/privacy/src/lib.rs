@@ -224,7 +224,8 @@ pub struct Output {
 	pub revealed_receiver: FieldBytes,
 	/// Amount to publish, ignored (zeroed) when the mask hides the amount.
 	pub revealed_amount: FieldBytes,
-	/// Ciphertext for the receiver; stored in the event only, hashed into the bundle digest.
+	/// Ciphertext for the receiver; stored by leaf index so a seed login can
+	/// trial-decrypt the vault at any chain age, and hashed into the bundle digest.
 	pub encrypted_note: EncryptedNote,
 }
 
@@ -402,7 +403,10 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type ShieldedTxCount<T: Config> = StorageValue<_, u64, ValueQuery>;
 
-	/// Accounts that asked for their balance to be hidden by front ends.
+	/// Accounts that asked to hide balance. Bit 3 of the circuit mask does not
+	/// enforce this. `unshield` does **not** read this map yet: the intended
+	/// model is stay in the pool (block every unshield, own 0x or not) and pay
+	/// the C2 fee row from the pool. Front ends may hide the number today.
 	#[pallet::storage]
 	pub type HideBalanceAccounts<T: Config> =
 		StorageMap<_, Blake2_128Concat, T::AccountId, bool, ValueQuery>;
@@ -415,6 +419,19 @@ pub mod pallet {
 	#[pallet::storage]
 	pub type ShieldedKeyOwners<T: Config> =
 		StorageMap<_, Blake2_128Concat, FieldBytes, T::AccountId>;
+
+	/// Spendable note ciphertext and value commitment at each tree leaf.
+	/// Wallets derive the shielded key from the seed and trial-decrypt these
+	/// the same way they read a public balance: no Drive file, no time window.
+	#[pallet::storage]
+	pub type EncryptedNotes<T: Config> = StorageDoubleMap<
+		_,
+		Twox64Concat,
+		TreeId,
+		Twox64Concat,
+		u64,
+		(FieldBytes, super::EncryptedNote),
+	>;
 
 	#[pallet::event]
 	#[pallet::generate_deposit(pub(super) fn deposit_event)]
@@ -568,7 +585,8 @@ pub mod pallet {
 
 		// Call index 1 was `record_tx_privacy`: removed, never reuse.
 
-		/// Asks front ends to hide or show the account balance.
+		/// Records the hide-balance preference. Does not hide `eth_getBalance`
+		/// and does not yet block unshield (see `HideBalanceAccounts`).
 		#[pallet::call_index(2)]
 		#[pallet::weight(T::WeightInfo::set_balance_visibility())]
 		pub fn set_balance_visibility(origin: OriginFor<T>, hidden: bool) -> DispatchResult {
@@ -840,6 +858,14 @@ pub mod pallet {
 	}
 
 	impl<T: Config> Pallet<T> {
+		/// Ciphertext and `cv` for the note at `leaf_index` in `tree`, if any.
+		pub fn encrypted_note(
+			tree: TreeId,
+			leaf_index: u64,
+		) -> Option<(FieldBytes, super::EncryptedNote)> {
+			EncryptedNotes::<T>::get(tree, leaf_index)
+		}
+
 		/// The pool account.
 		pub fn pool_account() -> T::AccountId {
 			T::PalletId::get().into_account_truncating()
@@ -1254,6 +1280,11 @@ pub mod pallet {
 			}
 			for output in intent.outputs.iter() {
 				let leaf_index = T::Trees::insert(tree, &output.cm)?;
+				EncryptedNotes::<T>::insert(
+					tree,
+					leaf_index,
+					(output.cv, output.encrypted_note.clone()),
+				);
 				let revealed_receiver =
 					(!hides_receiver(intent.mask_bits)).then_some(output.revealed_receiver);
 				let receiver_account = revealed_receiver.and_then(ShieldedKeyOwners::<T>::get);

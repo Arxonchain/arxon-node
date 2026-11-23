@@ -18,6 +18,9 @@
 //! * `isKnownNoteRoot(bytes32) -> bool` (accepted as an anchor right now)
 //! * `getNoteLeafCount() -> uint256`
 //! * `getNoteLeaf(uint256 index) -> bytes32`
+//! * `getEncryptedNote(uint256 index) -> (bytes32 cv, bytes encryptedNote)`
+//!   ciphertext for the native note at that leaf. Empty bytes if the live
+//!   runtime has not stored it yet. Wallets trial-decrypt with the seed key.
 //!
 //! Gas: the verification methods charge the verifier weight converted through
 //! the runtime's `GasWeightMapping`, plus a storage read; the getters charge a
@@ -72,7 +75,8 @@ where
 	R: pallet_evm::Config
 		+ pallet_zk_verifier::Config
 		+ pallet_nullifier_registry::Config
-		+ pallet_note_tree::Config,
+		+ pallet_note_tree::Config
+		+ pallet_privacy::Config,
 {
 	/// `true` iff `proof` verifies for `circuit_id` under `public_inputs`.
 	#[precompile::public("verifyPrivacyProof(uint8,bytes,bytes32[][])")]
@@ -176,6 +180,22 @@ where
 		match pallet_note_tree::Pallet::<R>::leaf_at(TreeId::Note, want) {
 			Some(leaf) => Ok(H256(leaf.0)),
 			None => Err(revert("unknown leaf")),
+		}
+	}
+
+	/// Value commitment and receiver ciphertext for native note `index`.
+	/// Empty `encryptedNote` when this chain has not stored the payload yet.
+	#[precompile::public("getEncryptedNote(uint256)")]
+	#[precompile::view]
+	fn get_encrypted_note(
+		handle: &mut impl PrecompileHandle,
+		index: U256,
+	) -> EvmResult<(H256, UnboundedBytes)> {
+		let want = u64::try_from(index).map_err(|_| revert("leaf index"))?;
+		handle.record_db_read::<R>(64)?;
+		match pallet_privacy::Pallet::<R>::encrypted_note(TreeId::Note, want) {
+			Some((cv, note)) => Ok((H256(cv.0), note.to_vec().into())),
+			None => Ok((H256::zero(), Vec::new().into())),
 		}
 	}
 }

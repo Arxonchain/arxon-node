@@ -16,7 +16,7 @@ app.innerHTML = `<div class="split"><div class="stack"><section class="claim"><d
 <section><div class="head"><h2>Common questions</h2></div>
 <details><summary>Which address should I use?</summary><p>Open Receive in your wallet. Copy your public Arxon Testnet address beginning with 0x. Never enter a recovery phrase.</p></details>
 <details><summary>Where are my tokens?</summary><p>Select Arxon Testnet in your wallet. Open your request in History to check its status in Explorer.</p></details>
-<details><summary>What can I test?</summary><p>Pay gas, send tokens or try a shielded transfer.</p><a href="https://app.arxonchain.xyz/">Open Arxon app</a></details></section></div></div>`;
+<details><summary>What can I test?</summary><p>Pay gas, send tokens or try a shielded transfer.</p><a href="${dapp}">Open Arxon app</a></details></section></div></div>`;
 const coin = document.querySelector(".faucetHero .coin");
 const showCoin = () => { coin.hidden = !coin.naturalWidth; };
 coin.addEventListener("load", showCoin);

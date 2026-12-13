@@ -1,10 +1,21 @@
 const $ = (s) => document.querySelector(s),
   app = $("#app"),
   dialog = $("dialog"),
-  rpc = "https://rpc-test.arxonchain.xyz",
+  org = [
+    "scan.arxonchain.org",
+    "faucet.arxonchain.org",
+    "rpc-test.arxonchain.org",
+  ].includes(location.hostname),
+  domain = org ? "arxonchain.org" : "arxonchain.xyz",
+  rpc = "https://rpc-test." + domain,
+  dapp = "https://app." + domain + "/",
   local = ["localhost", "127.0.0.1", ""].includes(location.hostname),
-  scan = local ? "../explorer/index.html" : "https://scan.arxonchain.xyz/",
-  start = local ? "../start/index.html" : rpc + "/start/",
+  scan = local ? "../explorer/index.html" : "https://scan." + domain + "/",
+  start = local
+    ? "../start/index.html"
+    : org
+      ? "https://faucet.arxonchain.org/"
+      : rpc + "/start/",
   faucet = document.title.includes("Faucet");
 const paths = {
   home: "M3 10L12 3l9 7v11h-6v-7H9v7H3Z",
@@ -57,7 +68,7 @@ function header(active) {
       )
       .join(
         "",
-      )}</nav><button class="pill" id="net">${icon("network")} Testnet</button><a class="dapp" href="https://app.arxonchain.xyz/">Open app</a></div>`;
+      )}</nav><button class="pill" id="net">${icon("network")} Testnet</button><a class="dapp" href="${dapp}">Open app</a></div>`;
   $("#net").onclick = () => modal("Arxon Testnet", network());
 }
 function network() {
@@ -120,7 +131,7 @@ document.addEventListener("click", async (e) => {
             chainName: "Arxon Testnet",
             nativeCurrency: { name: "tARX", symbol: "tARX", decimals: 18 },
             rpcUrls: [rpc],
-            blockExplorerUrls: ["https://scan.arxonchain.xyz"],
+            blockExplorerUrls: ["https://scan." + domain],
           },
         ],
       });

@@ -1,7 +1,14 @@
 import { EthereumProvider } from 'https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2.21.4/+esm';
 import { createPublicClient, formatEther, http, parseEther } from 'https://esm.sh/viem@2.21.54';
 
-const RPC = 'https://rpc-test.arxonchain.xyz';
+const siteOrg = location.hostname === 'app.arxonchain.org';
+const domain = siteOrg ? 'arxonchain.org' : 'arxonchain.xyz';
+const RPC = 'https://rpc-test.' + domain;
+if (siteOrg) {
+  document.querySelector('nav a[href="https://scan.arxonchain.xyz/"]').href = 'https://scan.arxonchain.org/';
+  document.querySelector('nav a[href="https://app.arxonchain.xyz/"]').href = 'https://app.arxonchain.org/';
+  document.querySelector('nav a[href="https://rpc-test.arxonchain.xyz/start/"]').href = 'https://faucet.arxonchain.org/';
+}
 const CHAIN = 7171;
 const KEY = 'arxon-dapp-wc-id';
 const root = document.getElementById('app');
@@ -49,7 +56,7 @@ async function makeProvider() {
     metadata: {
       name: 'Arxon App',
       description: 'Arxon testnet dapp · chain 7171',
-      url: 'https://app.arxonchain.xyz',
+      url: 'https://app.' + domain,
       icons: [],
     },
   });
@@ -193,7 +200,7 @@ async function screen() {
       out.textContent = '';
       try {
         const hash = await sendSelf(address);
-        out.innerHTML = `sent <a href="https://scan.arxonchain.xyz/#/tx/${hash}">${hash.slice(0, 18)}…</a>`;
+        out.innerHTML = `sent <a href="https://scan.${domain}/#/tx/${hash}">${hash.slice(0, 18)}…</a>`;
       } catch (e) {
         err.textContent = e instanceof Error ? e.message : String(e);
       }

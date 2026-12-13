@@ -1,0 +1,21 @@
+[Unit]
+Description=Arxon testnet faucet static page
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/usr/local/share/arxonfaucet
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/arxonfaucet.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectHome=yes
+ProtectSystem=strict
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=96M
+
+[Install]
+WantedBy=multi-user.target

@@ -22,6 +22,7 @@ PY
 backup=$(mktemp -d /root/arxonLiveBackup.XXXXXXXX)
 cp -a "$web/app.js" "$web/index.html" "$backup/"
 echo "Backup: $backup"
+install -d -m 755 /usr/local/lib/arxonhistory
 install -D -m 644 indexer.py /usr/local/lib/arxonhistory/indexer.py
 install -m 644 "$unit" "/etc/systemd/system/$unit"
 systemctl daemon-reload

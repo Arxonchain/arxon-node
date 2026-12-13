@@ -1,55 +1,19 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Arxon · Testnet</title>
-  <link rel="stylesheet" href="./style.css" />
-</head>
-<body>
-  <nav class="nav">
-    <a href="https://scan.arxonchain.xyz/">Scan</a>
-    <a href="https://app.arxonchain.xyz/">App</a>
-    <a href="https://rpc-test.arxonchain.xyz/start/">Start</a>
-  </nav>
-  <p class="meta">7171 · public testnet</p>
-  <h1>Arxon Testnet</h1>
-  <p class="muted">
-    Chain 7171. Native token tARX (18 decimals). Worthless testnet units, not the
-    1,000,000,000 mainnet ARX. Add the network, take a drip, then use the Arxon
-    wallet for privacy and WalletConnect.
-  </p>
-
-  <div class="card">
-    <div class="kicker">Network</div>
-    <div class="row"><span class="label">Name</span><span class="mono">Arxon Testnet</span></div>
-    <div class="row"><span class="label">Chain ID</span><span class="mono" id="chain">7171</span></div>
-    <div class="row"><span class="label">RPC</span><span class="mono uri" id="rpc">https://rpc-test.arxonchain.xyz</span></div>
-    <div class="row"><span class="label">Symbol</span><span class="mono">tARX</span></div>
-    <div class="row"><span class="label">Explorer</span><a class="mono" href="https://scan.arxonchain.xyz/">scan.arxonchain.xyz</a></div>
-    <div class="row"><span class="label">Dapp</span><a class="mono" href="https://app.arxonchain.xyz/">app.arxonchain.xyz</a></div>
-    <button type="button" id="copy">Copy RPC</button>
-    <button type="button" id="add">Add to wallet</button>
-  </div>
-
-  <div class="card">
-    <div class="kicker">Faucet</div>
-    <p class="muted">1 tARX per address per day on Arxon testnet. Worthless. Not the 1,000,000,000 mainnet ARX. Enough for gas, a public send, and a small shield.</p>
-    <input id="addr" class="mono" spellcheck="false" placeholder="0x…" autocomplete="off" />
-    <button type="button" id="drip">Request 1 tARX</button>
-    <p class="ok" id="out"></p>
-    <p class="err" id="err"></p>
-  </div>
-
-  <div class="card">
-    <div class="kicker">Wallet</div>
-    <p class="muted">
-      Official app is Expo / Arxon wallet. Settings: same Reown Project ID as
-      <a href="https://app.arxonchain.xyz/">app.arxonchain.xyz</a>. Shield / private / unshield
-      prove on the device when the in-app prover is loaded; otherwise keep
-      <span class="mono">arxon-prove</span> on your computer.
-    </p>
-  </div>
-  <script type="module" src="./app.js?v=xyz1"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Arxon | Testnet Faucet</title>
+    <link rel="stylesheet" href="./style.css?v=7173" />
+    <script defer src="./vendor.js"></script>
+    <script defer src="./ui.js?v=7173"></script>
+    <script defer src="./app.js?v=7173"></script>
+  </head>
+  <body>
+    <header></header>
+    <main id="app"></main>
+    <dialog></dialog>
+    <div role="status" id="toast"></div>
+    <footer>Arxon Testnet &nbsp; · &nbsp; Chain 7171</footer>
+  </body>
 </html>

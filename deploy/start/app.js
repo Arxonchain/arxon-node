@@ -1,58 +1,164 @@
-const RPC = 'https://rpc-test.arxonchain.xyz';
-const CHAIN = 7171;
-const CHAIN_HEX = '0x1c03';
-
-function $(id) {
-  return document.getElementById(id);
+header("drop");
+const key = "arxon.requests.7171";
+let historyRows = [];
+try {
+  historyRows = JSON.parse(localStorage.getItem(key) || "[]").filter(
+    (x) => hash(x.hash) && address(x.address) && Number.isFinite(x.time),
+  );
+} catch {}
+app.innerHTML = `<div class="split"><div class="stack"><section class="claim"><div class="hero">${wave}<div class="label">Testnet faucet</div><h1>Get 1 tARX</h1><p>One claim per address per day</p></div>
+<form id="claim"><div class="head"><label for="addr">Wallet address</label><button type="button" id="connect" class="tiny">${icon("wallet")} Use wallet</button></div>
+<div class="bar"><input id="addr" placeholder="Enter a 0x address" autocomplete="off" spellcheck="false" required><button type="button" id="paste">Paste</button></div>
+<p id="msg" role="status"></p><small>Test tokens have no monetary value.</small>
+<button id="review" class="primary full">Review request ${icon("arrow")}</button></form><div id="result" role="status"></div></section>
+<section><div class="head"><h2>Request history</h2><button id="clear" class="tiny">Clear</button></div><small>Saved in this browser only</small><div id="history"></div></section></div>
+<div class="stack"><section><div class="head"><h2 class="line">${icon("network")} Network details</h2></div>${network()}</section>
+<section><div class="head"><h2>Common questions</h2></div>
+<details><summary>Which address should I use?</summary><p>Open Receive in your wallet. Copy your public Arxon Testnet address beginning with 0x. Never enter a recovery phrase.</p></details>
+<details><summary>Where are my tokens?</summary><p>Select Arxon Testnet in your wallet. Open your request in History to check its status in Explorer.</p></details>
+<details><summary>What can I test?</summary><p>Pay gas, send tokens or try a shielded transfer.</p><a href="https://app.arxonchain.xyz/">Open Arxon app</a></details></section></div></div>`;
+const input = $("#addr"),
+  msg = (t) => {
+    $("#msg").textContent = t;
+    $("#msg").className = "error";
+  };
+function historyList() {
+  $("#clear").hidden = !historyRows.length;
+  $("#history").innerHTML =
+    historyRows
+      .map(
+        (x) =>
+          `<a class="item" href="${scan}#/tx/${x.hash}"><span class="tile">${icon("drop")}</span><div>${short(x.address)}<small>${date(x.time)}</small></div><div>1 tARX<small>View transaction</small></div></a>`,
+      )
+      .join("") || "<p>No requests yet</p>";
 }
-
-$('copy').onclick = async () => {
-  await navigator.clipboard.writeText(RPC);
-  $('copy').textContent = 'Copied';
+historyList();
+$("#clear").onclick = () => {
+  modal(
+    "Clear history?",
+    '<p>This removes records from this browser only.</p><button class="full" id="yes">Clear history</button>',
+  );
+  $("#yes").onclick = () => {
+    historyRows = [];
+    try {
+      localStorage.removeItem(key);
+    } catch {}
+    historyList();
+    dialog.close();
+  };
 };
-
-$('add').onclick = async () => {
-  $('err').textContent = '';
-  const eth = window.ethereum;
-  if (!eth || !eth.request) {
-    $('err').textContent = 'No injected wallet. Copy RPC and add chain 7171 manually, or use the Arxon app.';
-    return;
-  }
+input.oninput = () => {
+  msg("");
+  $("#result").innerHTML = "";
+};
+$("#paste").onclick = async () => {
   try {
-    await eth.request({
-      method: 'wallet_addEthereumChain',
-      params: [
-        {
-          chainId: CHAIN_HEX,
-          chainName: 'Arxon Testnet',
-          nativeCurrency: { name: 'tARX', symbol: 'tARX', decimals: 18 },
-          rpcUrls: [RPC],
-          blockExplorerUrls: ['https://scan.arxonchain.xyz'],
-        },
-      ],
-    });
-  } catch (e) {
-    $('err').textContent = e && e.message ? e.message : String(e);
+    input.value = (await navigator.clipboard.readText()).trim();
+    input.oninput();
+  } catch {
+    msg("Paste the address into the field.");
+    input.focus();
   }
 };
-
-$('drip').onclick = async () => {
-  $('err').textContent = '';
-  $('out').textContent = '';
-  const address = $('addr').value.trim();
+$("#connect").onclick = async () => {
+  if (!window.ethereum?.request)
+    return msg("Open in a wallet browser or paste your address.");
   try {
-    const res = await fetch(`${location.origin}/faucet`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ address }),
-    });
-    const json = await res.json();
-    if (!res.ok || json.error) {
-      throw new Error(json.error || `HTTP ${res.status}`);
+    const [a] = await ethereum.request({ method: "eth_requestAccounts" });
+    if (!address(a)) throw Error();
+    input.value = a;
+    input.oninput();
+  } catch {
+    msg("Wallet connection cancelled. Paste your address instead.");
+  }
+};
+let busy = false;
+$("#claim").onsubmit = (e) => {
+  e.preventDefault();
+  if (busy) return;
+  const a = input.value.trim();
+  if (!address(a) || !EVM.isAddress(a) || /^0x0+$/.test(a))
+    return msg("Enter a valid 0x wallet address with 40 hex characters.");
+  msg("");
+  modal(
+    "Review request",
+    row("Network", "Arxon Testnet") +
+      row("Amount", "1 tARX") +
+      "<p>Send to</p><code>" +
+      a +
+      '</code><p>Check the full address before you continue.</p><button id="send" class="primary full">Request 1 tARX</button>',
+  );
+  $("#send").onclick = async () => {
+    if (busy) return;
+    busy = true;
+    dialog.close();
+    $("#review").disabled = true;
+    $("#review").textContent = "Requesting tokens…";
+    $("#result").innerHTML = "";
+    try {
+      const r = await fetch("/faucet", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: a }),
+        signal: AbortSignal.timeout(30000),
+      });
+      const j = await r.json().catch(() => ({}));
+      const cooldown = /already dripped, wait (\d+) hours/i.exec(j.error || "");
+      if (cooldown)
+        return msg(
+          "Claim limit reached. Try again in about " +
+            cooldown[1] +
+            (cooldown[1] === "1" ? " hour." : " hours."),
+        );
+      if (/too many faucet requests/i.test(j.error))
+        return msg(
+          "This network has reached its hourly limit. Try again later.",
+        );
+      if (/faucet busy/i.test(j.error))
+        return msg("The faucet is busy. Try again later.");
+      if (
+        r.status === 429 ||
+        /limit|daily|24 hours|already|cooldown/i.test(String(j.error))
+      ) {
+        const wait = r.headers.get("Retry-After");
+        return msg(
+          "Claim limit reached. " +
+            (wait && /^\d+$/.test(wait)
+              ? "Try again after " + date(Date.now() / 1000 + Number(wait))
+              : "Please try again later."),
+        );
+      }
+      if (!r.ok || j.error || !hash(j.hash)) throw Error();
+      historyRows.unshift({
+        address: a,
+        hash: j.hash,
+        time: Date.now() / 1000,
+      });
+      historyRows = historyRows.slice(0, 25);
+      try {
+        localStorage.setItem(key, JSON.stringify(historyRows));
+      } catch {}
+      historyList();
+      const result =
+        '<p class="good">Request submitted</p><code class="break">' +
+        j.hash +
+        "</code>" +
+        copy(j.hash) +
+        '<a class="btn full" href="' +
+        scan +
+        "#/tx/" +
+        j.hash +
+        '">View in explorer</a>';
+      $("#result").innerHTML = result;
+      modal("Track your tokens", result);
+    } catch {
+      msg(
+        "Request could not be confirmed. Check your wallet activity before trying again.",
+      );
+    } finally {
+      busy = false;
+      $("#review").disabled = false;
+      $("#review").innerHTML = "Review request " + icon("arrow");
     }
-    const hash = json.hash;
-    $('out').innerHTML = `sent <a href="https://scan.arxonchain.xyz/#/tx/${hash}">${hash.slice(0, 18)}…</a>`;
-  } catch (e) {
-    $('err').textContent = e instanceof Error ? e.message : String(e);
-  }
+  };
 };

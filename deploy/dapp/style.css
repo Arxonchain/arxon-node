@@ -1,0 +1,144 @@
+:root {
+
+  --bg: #070b14;
+
+  --surface: #101827;
+
+  --surface2: #182233;
+
+  --line: #243044;
+
+  --text: #f4f7ff;
+
+  --muted: #8b9bb4;
+
+  --ice: #b1ccfe;
+
+  --ok: #7cffb1;
+
+  --danger: #ff6b7a;
+
+}
+
+
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+
+body {
+
+  font-family: ui-sans-serif, system-ui, sans-serif;
+
+  padding: 24px 20px 64px;
+
+  max-width: 720px;
+
+  margin: 0 auto;
+
+}
+
+a { color: var(--ice); text-decoration: none; }
+
+.mono { font-family: ui-monospace, "Cascadia Code", "Space Mono", monospace; }
+
+h1 { font-size: 28px; font-weight: 600; letter-spacing: -0.4px; margin: 0 0 8px; }
+
+.meta { color: var(--muted); font-size: 13px; font-weight: 600; letter-spacing: 0.4px; }
+
+.err { color: var(--danger); font-size: 14px; line-height: 20px; }
+
+.muted { color: var(--muted); font-size: 15px; line-height: 22px; }
+
+.ok { color: var(--ok); font-size: 14px; }
+
+input {
+
+  width: 100%;
+
+  background: var(--surface2);
+
+  border: 1px solid var(--line);
+
+  border-radius: 16px;
+
+  color: var(--text);
+
+  padding: 12px 16px;
+
+  font-size: 16px;
+
+  margin: 8px 0;
+
+}
+
+button {
+
+  border: 0;
+
+  border-radius: 16px;
+
+  padding: 14px 20px;
+
+  font-size: 16px;
+
+  font-weight: 700;
+
+  background: var(--ice);
+
+  color: var(--bg);
+
+  cursor: pointer;
+
+  margin: 6px 8px 6px 0;
+
+}
+
+button.ghost {
+
+  background: var(--surface2);
+
+  color: var(--ice);
+
+  border: 1px solid var(--line);
+
+}
+
+.card {
+
+  background: var(--surface);
+
+  border: 1px solid var(--line);
+
+  border-radius: 16px;
+
+  padding: 16px;
+
+  margin: 10px 0;
+
+}
+
+.kicker { color: var(--ice); font-size: 18px; font-weight: 700; }
+
+.nav { display: flex; gap: 16px; margin-bottom: 18px; font-size: 14px; font-weight: 700; }
+
+.uri {
+
+  word-break: break-all;
+
+  font-size: 13px;
+
+  line-height: 18px;
+
+  background: var(--surface2);
+
+  border-radius: 12px;
+
+  padding: 12px;
+
+  margin: 8px 0;
+
+}
+
+.hash { font-size: 13px; word-break: break-all; }
+

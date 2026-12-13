@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Arxon Testnet RPC</title>
+    <link rel="stylesheet" href="https://app.arxonchain.org/portal.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a href="https://arxonchain.org/"
+          ><img alt="Arxon" src="https://app.arxonchain.org/wordmark.png" /></a
+        ><a
+          class="primary"
+          style="padding: 10px 18px; border-radius: 30px"
+          href="https://app.arxonchain.org/"
+          >Open Portal ↗</a
+        >
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <small
+          ><i class="off"></i> <span id="status">Checking network</span></small
+        >
+        <h1>Arxon Testnet RPC</h1>
+        <p>Connect your wallet or start building on Arxon.</p>
+        <div class="actions">
+          <button class="primary" id="copy">Copy RPC</button
+          ><button id="add">Add network</button
+          ><a href="https://scan.arxonchain.org/">Explorer ↗</a
+          ><a href="https://faucet.arxonchain.org/">Get tARX ↗</a>
+        </div>
+        <div role="status" id="feedback"></div>
+      </section>
+      <div class="grid">
+        <section class="card">
+          <h2>Network settings</h2>
+          <pre>https://rpc-test.arxonchain.org</pre>
+          <div class="row item">Chain ID<span>7171</span></div>
+          <div class="row item">Currency<span>tARX</span></div>
+          <div class="row item">Latest block<span id="head">…</span></div>
+          <div class="row item">Gas price<span id="gas">…</span></div>
+        </section>
+        <section class="card">
+          <h2>Try a request</h2>
+          <p>Send a JSON RPC request to read the latest block.</p>
+          <select aria-label="Code language">
+            <option>JavaScript</option>
+            <option>Python</option>
+            <option>cURL</option>
+          </select>
+          <pre id="code"></pre>
+          <button id="example">Copy example</button>
+        </section>
+      </div>
+    </main>
+    <script>
+      const $ = (s) => document.querySelector(s),
+        url = "https://rpc-test.arxonchain.org",
+        payload = (method) => ({ jsonrpc: "2.0", method, id: 1, params: [] }),
+        body = JSON.stringify(payload("eth_blockNumber"));
+      async function request(method) {
+        let r = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload(method)),
+          signal: AbortSignal.timeout(9000),
+        });
+        let d = await r.json();
+        if (!/^0x[0-9a-f]+$/i.test(d.result)) throw Error();
+        return Number(d.result);
+      }
+      async function live() {
+        try {
+          const [c, h, g] = await Promise.all(
+            ["eth_chainId", "eth_blockNumber", "eth_gasPrice"].map(request),
+          );
+          if (c !== 7171) throw Error();
+          $("#head").textContent = "#" + h.toLocaleString("en-US");
+          $("#gas").textContent = g / 1e9 + " Gwei";
+          $("#status").textContent = "Connected";
+          $("i").className = "";
+        } catch {
+          $("#status").textContent = "Network unavailable";
+          $("i").className = "off";
+          $("#head").textContent = $("#gas").textContent = "Unavailable";
+        }
+      }
+      live();
+      setInterval(() => {
+        if (!document.hidden) live();
+      }, 12000);
+      const examples = [
+        `const response = await fetch("${url}", {
+  method: "POST",
+  headers: {"Content-Type":"application/json"},
+  body: JSON.stringify(${body})
+})
+console.log(await response.json())`,
+        `import requests
+print(requests.post("${url}",
+    json=${body}, timeout=10).json())`,
+        `curl ${url} -H 'Content-Type: application/json' -d '${body}'`,
+      ];
+      $("select").onchange = () =>
+        ($("#code").textContent = examples[$("select").selectedIndex]);
+      $("select").onchange();
+      async function copy(t) {
+        try {
+          await navigator.clipboard.writeText(t);
+          $("#feedback").textContent = "Copied";
+        } catch {
+          $("#feedback").textContent = "Select the text to copy it manually.";
+        }
+      }
+      $("#copy").onclick = () => copy(url);
+      $("#example").onclick = () => copy($("#code").textContent);
+      $("#add").onclick = async () => {
+        if (!window.ethereum) {
+          $("#feedback").textContent =
+            "Open in a wallet browser or enter the network settings manually.";
+          return;
+        }
+        try {
+          await ethereum.request({
+            method: "wallet_addEthereumChain",
+            params: [
+              {
+                chainId: "0x1c03",
+                chainName: "Arxon Testnet",
+                rpcUrls: [url],
+                nativeCurrency: {
+                  name: "Test ARX",
+                  symbol: "tARX",
+                  decimals: 18,
+                },
+                blockExplorerUrls: ["https://scan.arxonchain.org"],
+              },
+            ],
+          });
+          $("#feedback").textContent = "Network request approved";
+        } catch {
+          $("#feedback").textContent =
+            "Network request declined or unavailable.";
+        }
+      };
+    </script>
+  </body>
+</html>

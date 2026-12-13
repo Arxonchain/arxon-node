@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+umask 077
+live=/root/arxon-dapp
+[[ -d "$live" && ! -L "$live" ]]
+sha256sum -c assets.sha256
+files=(portal.css portal.js qr.js token.js wordmark.png jakarta.woff2 readex.woff2 NOTICES.txt rpc.html index.html)
+for f in "${files[@]}";do
+ [[ ! -L "$live/$f" && ( ! -e "$live/$f" || -f "$live/$f" ) ]]
+done
+if ! cmp -s "$live/index.html" index.html;then
+ echo "17f5407c5901f74cbb4587d5201f005683cab2af7a5c585aa67a510bc0e9b04f  $live/index.html" | sha256sum -c -
+fi
+work=$(mktemp -d /root/arxonPortal.XXXXXXXX)
+cp -a "$live" "$work/original"
+echo "Backup $work/original"
+cat > "$work/restore.sh" <<'RESTORE'
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+cp -a original/. /root/arxon-dapp/
+RESTORE
+echo "Restore previous site with bash $work/restore.sh"
+function restore_site() { bash "$work/restore.sh"; }
+trap restore_site ERR
+for f in "${files[@]}";do
+ install -m 644 "$f" "$work/$f"
+ mv -f "$work/$f" "$live/$f"
+done
+for f in "${files[@]}";do
+ curl -fsS --max-time 8 -H 'Host: app.arxonchain.org' "http://127.0.0.1:8787/$f" | cmp - "$f"
+done
+curl -fsS --max-time 8 -H 'Host: app.arxonchain.org' http://127.0.0.1:8787/ | cmp - index.html
+trap - ERR
+echo "Portal installed and origin verified"
+python3 -I history.py

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Arxon Portal</title>
+    <link rel="stylesheet" href="./portal.css" />
+    <script defer src="./token.js"></script>
+    <script defer src="./qr.js"></script>
+    <script defer src="./portal.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <a href="#overview" aria-label="Arxon home"
+          ><img src="./wordmark.png" alt="Arxon"
+        /></a>
+        <nav></nav>
+        <button id="connect" class="primary">Connect wallet</button>
+      </div>
+    </header>
+    <main>
+      <section class="hero">
+        <svg id="art" aria-hidden="true" viewBox="0 0 480 260"></svg
+        ><small><i class="off"></i> Arxon Testnet &nbsp; / &nbsp; 7171</small>
+        <h1>Arxon Portal</h1>
+        <p>Launch a token, explore privacy and test contracts.</p>
+        <div class="actions">
+          <a href="https://faucet.arxonchain.org/">Get tARX ↗</a
+          ><a href="https://scan.arxonchain.org/">Explorer ↗</a>
+        </div>
+      </section>
+      <section id="page"></section>
+    </main>
+    <footer>
+      Arxon Testnet <span id="network" role="status">Connecting</span>
+    </footer>
+    <dialog>
+      <button class="close" aria-label="Close">×</button>
+      <div id="content"></div>
+    </dialog>
+    <div id="notice" role="status"></div>
+  </body>
+</html>

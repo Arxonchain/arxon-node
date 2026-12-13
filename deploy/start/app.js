@@ -6,7 +6,7 @@ try {
     (x) => hash(x.hash) && address(x.address) && Number.isFinite(x.time),
   );
 } catch {}
-app.innerHTML = `<div class="split"><div class="stack"><section class="claim"><div class="hero">${wave}<div class="label">Testnet faucet</div><h1>Get 1 tARX</h1><p>One claim per address per day</p></div>
+app.innerHTML = `<div class="split"><div class="stack"><section class="claim"><div class="hero faucetHero"><div><div class="label">Testnet faucet</div><h1>Get 1 tARX</h1><p>One claim per address per day</p></div><img class="coin" src="./arxonlogo.webp" alt="" decoding="async" hidden></div>
 <form id="claim"><div class="head"><label for="addr">Wallet address</label><button type="button" id="connect" class="tiny">${icon("wallet")} Use wallet</button></div>
 <div class="bar"><input id="addr" placeholder="Enter a 0x address" autocomplete="off" spellcheck="false" required><button type="button" id="paste">Paste</button></div>
 <p id="msg" role="status"></p><small>Test tokens have no monetary value.</small>
@@ -17,6 +17,11 @@ app.innerHTML = `<div class="split"><div class="stack"><section class="claim"><d
 <details><summary>Which address should I use?</summary><p>Open Receive in your wallet. Copy your public Arxon Testnet address beginning with 0x. Never enter a recovery phrase.</p></details>
 <details><summary>Where are my tokens?</summary><p>Select Arxon Testnet in your wallet. Open your request in History to check its status in Explorer.</p></details>
 <details><summary>What can I test?</summary><p>Pay gas, send tokens or try a shielded transfer.</p><a href="https://app.arxonchain.xyz/">Open Arxon app</a></details></section></div></div>`;
+const coin = document.querySelector(".faucetHero .coin");
+const showCoin = () => { coin.hidden = !coin.naturalWidth; };
+coin.addEventListener("load", showCoin);
+if (coin.complete) showCoin();
+
 const input = $("#addr"),
   msg = (t) => {
     $("#msg").textContent = t;

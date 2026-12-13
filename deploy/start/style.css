@@ -848,3 +848,7 @@ section + section {
     padding: 13px;
   }
 }
+.claim .faucetHero {display:flex;justify-content:space-between;align-items:center;gap:8px;container-type:inline-size}
+.faucetHero .coin {width:min(32%,146px);height:auto;aspect-ratio:1;object-fit:contain;flex:none;pointer-events:none}
+.faucetHero h1 {font-size:clamp(22px,10cqi,42px);white-space:nowrap}
+.faucetHero p {font-size:clamp(12px,4cqi,14px);margin-bottom:0}

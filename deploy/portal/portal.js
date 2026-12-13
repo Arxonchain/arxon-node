@@ -193,10 +193,11 @@ function connect() {
     const pid = "ad97f37c7b1d18d86464a0f3d65c5db2";
     const id = ++epoch;
     $("#pair").textContent = "Opening WalletConnect…";
+    let stage = "Loading the wallet library";
     setTimeout(() => {
       const pair = $("#pair");
       if (epoch === id && dialog.open && pair && !pair.querySelector("canvas")) {
-        pair.textContent = "Still connecting. Check your internet connection, then close this window and try again.";
+        pair.textContent = stage + " is taking longer than expected. Close and retry or try a different network.";
       }
     }, 15000);
     if (!window["@walletconnect/ethereum-provider"])
@@ -206,11 +207,14 @@ function connect() {
         s.integrity =
           "sha384-J1yPqqy22iVi/xFK34anbPsZV6lINF4GlHpXKNNvFQs6tdT2YjkUUuFexdAfhwYD";
         s.src =
-          "https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2.21.4/dist/index.umd.js";
+          "./walletconnect-2.21.4.js";
         s.onload = ok;
         s.onerror = () => fail(Error("WalletConnect could not load."));
         document.head.append(s);
       });
+    if (id !== epoch || !dialog.open) return;
+    stage = "Starting WalletConnect";
+    $("#pair").textContent = stage + "…";
     const p = await window[
       "@walletconnect/ethereum-provider"
     ].EthereumProvider.init({
@@ -231,13 +235,26 @@ function connect() {
       if (id !== epoch || !dialog.open || !uri.startsWith("wc:")) return;
       $("#pair").innerHTML =
         '<canvas></canvas><p>Scan with your wallet or paste the link into Connect. Keep this link private.</p><button id="copy">Copy link</button>';
+      if (navigator.userAgent.includes("ArxonPair/1") && location.origin === "https://app.arxonchain.org") {
+        const link = document.createElement("a");
+        link.className = "primary";
+        link.style.cssText = "display:block;padding:12px 18px;border-radius:30px;margin-top:16px;text-align:center";
+        link.href = uri;
+        link.textContent = "Continue in Arxon Wallet";
+        $("#pair").prepend(link);
+        $("#pair p").textContent = "Tap Continue and review the request in your wallet.";
+      }
       bind("copy", async () => {
         await navigator.clipboard.writeText(uri);
         $("#copy").textContent = "Copied";
       });
       await QR.toCanvas($("canvas"), uri, { width: 256 });
     });
-    if (!p.session) await p.connect();
+    if (!p.session) {
+      stage = "Connecting to the WalletConnect relay";
+      $("#pair").textContent = stage + "…";
+      await p.connect();
+    }
     if (id !== epoch) {
       await p.disconnect();
       return;

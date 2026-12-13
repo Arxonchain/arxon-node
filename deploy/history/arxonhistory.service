@@ -1,0 +1,26 @@
+[Unit]
+Description=Arxon public EVM history reader
+After=arxon-node.service network.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=arxonhistory
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -I -B /usr/local/lib/arxonhistory/indexer.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+Nice=12
+CPUQuota=35%
+MemoryMax=384M
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

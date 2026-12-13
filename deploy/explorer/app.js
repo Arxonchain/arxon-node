@@ -107,7 +107,7 @@ function blockItem(b) {
     "block",
     "#" + num(b.number),
     date(b.timestamp).split(", ")[1],
-    b.transactions.length + " txs",
+    num(b.count ?? b.transactions.length) + " txs",
     num(b.gasUsed) + " gas",
   );
 }
@@ -142,19 +142,6 @@ async function block(n) {
 async function range(end, count, id) {
   let list = [];
   for (let i = 0; i < count && end >= i; i += 4) {
-    if (count === 256 && id === revision)
-      $("#content").innerHTML = empty(
-        "Reading blocks · " +
-          i +
-          " of " +
-          Math.min(count, Number(end) + 1) +
-          "<p>" +
-          link(
-            location.hash.slice(2).replace("/extended", ""),
-            "Return to 16 blocks",
-          ) +
-          "</p>",
-      );
     if (id !== revision) throw Error("Navigation changed");
     list.push(
       ...(await Promise.all(
@@ -177,22 +164,42 @@ function pagination(path, end, size, head) {
           "btn",
         )
       : "<span>Latest</span>") +
-    "<small>Blocks " +
-    num(end >= size ? end - size + 1n : 0) +
-    " to " +
-    num(end) +
-    "</small>" +
     (end >= size ? link(path + "/" + (end - size), "Older →", "btn") : "") +
     "</div>"
   );
 }
 const stat = (k, name, v) =>
   `<article><div class="line">${icon(k)}${name}</div><strong>${v}</strong></article>`;
+async function feed(name, optional = false) {
+  const r = await fetch("./feed/" + name + ".json", {
+    cache: "no-store",
+    signal: AbortSignal.timeout(3500),
+  });
+  if (optional && r.status === 404) return [];
+  if (!r.ok) throw Error("History unavailable");
+  return r.json();
+}
+async function snapshot() {
+  try {
+    const data = await feed("live");
+    if (
+      data.chain === 7171 &&
+      data.blocks?.length &&
+      Math.abs(Date.now() / 1000 - data.updated) < 30
+    )
+      return data;
+  } catch {}
+  return null;
+}
+let current = null,
+  lastDisplay = "";
 async function home(head, id) {
-  let [blocks, gas] = await Promise.all([
-    range(head, 8, id),
-    call("gasPrice").catch(() => null),
-  ]);
+  const [blocks, gas] = current
+    ? [current.blocks, current.gas]
+    : await Promise.all([
+        range(head, 6, id),
+        call("gasPrice").catch(() => null),
+      ]);
   const last = blocks.at(-1),
     time =
       blocks.length > 1
@@ -201,7 +208,7 @@ async function home(head, id) {
             (blocks.length - 1)
           ).toFixed(1) + " s"
         : "Unavailable",
-    txs = blocks.flatMap((b) => b.transactions);
+    txs = current?.recent ?? blocks.flatMap((b) => b.transactions);
   return (
     '<div class="stats">' +
     stat("block", "Latest block", blockLink(head)) +
@@ -211,7 +218,15 @@ async function home(head, id) {
       "Gas price",
       gas ? EVM.formatUnits(BigInt(gas), 9) + " Gwei" : "Unavailable",
     ) +
-    stat("tx", "Txs in " + blocks.length + " blocks", txs.length) +
+    stat(
+      "tx",
+      "Total transactions",
+      current?.total != null
+        ? num(current.total)
+        : current
+          ? "Updating"
+          : "Unavailable",
+    ) +
     '</div><div class="grid"><section><div class="head"><h2>Latest blocks</h2>' +
     link("blocks", "View all →") +
     "</div>" +
@@ -221,13 +236,11 @@ async function home(head, id) {
     "</div>" +
     (txs.slice(0, 6).map(txItem).join("") ||
       empty(
-        "No transactions in these " +
-          blocks.length +
-          ' blocks.<p>Browse earlier blocks or try the faucet.</p><a class="btn" href="' +
-          start +
-          '">Get test tokens ' +
-          icon("drop") +
-          "</a>",
+        current?.total === 0
+          ? "No transactions yet"
+          : current
+            ? "History is updating"
+            : "History unavailable",
       )) +
     "</section></div>"
   );
@@ -417,14 +430,60 @@ async function content(route, v, offset, head, id) {
   const addr = route === "address" && address(v) ? v : null;
   if (!addr && !["blocks", "transactions"].includes(route))
     return empty("Page not found");
-  const cursor = addr ? offset : v,
-    end = cursor && /^\d{1,20}$/.test(cursor) ? BigInt(cursor) : head;
-  if (end > head) return empty("Block not found");
-  const deep = location.hash.endsWith("/extended"),
-    size = route === "blocks" ? 12n : deep ? 256n : 16n,
-    path = addr ? "address/" + addr : route;
-  const [bs, bal, nonce, code] = await Promise.all([
-    range(end, Number(size), id),
+  if (route === "blocks") {
+    const end = v && /^\d{1,20}$/.test(v) ? BigInt(v) : head;
+    if (end > head) return empty("Block not found");
+    const bs = !v && current ? current.blocks : await range(end, 12, id);
+    return (
+      title("Blocks") +
+      "<section>" +
+      pagination("blocks", end, 12n, head) +
+      bs.map(blockItem).join("") +
+      "</section>"
+    );
+  }
+  const path = addr ? "address/" + addr : "transactions";
+  async function activity() {
+    if (!current) return empty("Transaction history temporarily unavailable");
+    const owner = addr ? addr.toLowerCase() : "all";
+    const groups = await feed(owner, !!addr);
+    const pages = groups.flatMap(([bucket, count]) =>
+      Array.from({ length: Math.ceil(count / 40) }, (_, i) => bucket + "." + i),
+    );
+    const cursor = addr ? offset : v;
+    const pos = Math.max(0, pages.indexOf(cursor));
+    const txs = pages.length ? await feed(owner + "." + pages[pos]) : [];
+    const total = groups.reduce((n, g) => n + g[1], 0);
+    const options = ["All types", ...new Set(txs.map(kind))]
+      .map((k) => "<option>" + k + "</option>")
+      .join("");
+    return (
+      '<div class="head"><h2>Transactions' +
+      (current?.total != null ? " (" + num(total) + ")" : "") +
+      '</h2><select aria-label="Transaction type" id="filter">' +
+      options +
+      "</select></div>" +
+      (current?.total == null ? "<p>History is updating</p>" : "") +
+      (txs
+        .map((t) => '<div data-kind="' + kind(t) + '">' + txItem(t) + "</div>")
+        .join("") ||
+        empty(
+          current?.total == null
+            ? "No activity available yet"
+            : "No transactions found",
+        )) +
+      '<div class="head" style="margin-top:16px">' +
+      (pos
+        ? link(path + (pos === 1 ? "" : "/" + pages[pos - 1]), "← Newer", "btn")
+        : "<span></span>") +
+      (pages[pos + 1]
+        ? link(path + "/" + pages[pos + 1], "Older →", "btn")
+        : "") +
+      "</div>"
+    );
+  }
+  const [list, bal, nonce, code] = await Promise.all([
+    activity().catch(() => empty("History unavailable. Please refresh.")),
     ...(addr
       ? [
           call("getBalance", addr, "latest"),
@@ -433,30 +492,6 @@ async function content(route, v, offset, head, id) {
         ]
       : []),
   ]);
-  const pager = pagination(path, end, size, head);
-  const depth =
-    '<div class="tabs">' +
-    link(path + "/" + end, "16 blocks", deep ? "" : "on") +
-    link(path + "/" + end + "/extended", "256 blocks", deep ? "on" : "") +
-    "</div>";
-  if (route === "blocks")
-    return (
-      title("Blocks") +
-      "<section>" +
-      pager +
-      bs.map(blockItem).join("") +
-      "</section>"
-    );
-  const txs = bs
-    .flatMap((b) => b.transactions)
-    .filter(
-      (t) =>
-        !addr ||
-        [t.from, t.to].some((a) => a?.toLowerCase() === addr.toLowerCase()),
-    );
-  const options = ["All types", ...new Set(txs.map(kind))]
-    .map((k) => "<option>" + k + "</option>")
-    .join("");
   return (
     (addr
       ? title(code && code !== "0x" ? "Contract" : "Address") +
@@ -465,28 +500,23 @@ async function content(route, v, offset, head, id) {
           row("Address", addr + copy(addr)) +
             row("Public balance", amount(bal)) +
             row("Nonce", num(nonce)) +
-            "<p>Only direct public activity in the selected blocks is shown.</p>",
+            "<p>Direct public activity only.</p>",
         )
       : title("Transactions")) +
     "<section>" +
-    depth +
-    (deep ? pager.replaceAll(/href="([^"]+)"/g, 'href="$1/extended"') : pager) +
-    '<div class="head"><h2>Activity (' +
-    txs.length +
-    ')</h2><select aria-label="Transaction type" id="filter">' +
-    options +
-    "</select></div>" +
-    (txs
-      .map((t) => '<div data-kind="' + kind(t) + '">' + txItem(t) + "</div>")
-      .join("") || empty("No matching transactions in these blocks")) +
+    list +
     "</section>"
   );
+}
+function liveRoute() {
+  return /^(#\/?)?(blocks|transactions)?$/.test(location.hash);
 }
 async function render(auto = false) {
   const id = ++revision;
   clearTimeout(refreshTimer);
   const [route, v, offset] = location.hash.replace(/^#\/?/, "").split("/");
   if (!auto) {
+    lastDisplay = "";
     header(
       route === "blocks" || route === "block"
         ? "block"
@@ -508,17 +538,45 @@ async function render(auto = false) {
     scrollTo(0, 0);
   }
   try {
-    const [height, chain] = await Promise.all([
-      call("blockNumber"),
-      call("chainId"),
-    ]);
+    const data = await snapshot();
+    if (id !== revision) return;
+    current = data;
+    const [height, chain] = data
+      ? [data.blocks[0].number, data.chain]
+      : await Promise.all([call("blockNumber"), call("chainId")]);
+    if (id !== revision) return;
     if (BigInt(chain) !== 7171n) throw Error("Wrong chain");
     const head = BigInt(height);
+    const stamp = [
+      location.hash,
+      data?.blocks[0].hash || height,
+      data?.total,
+      data?.gas,
+      data?.recent?.map((x) => x.hash).join(","),
+    ].join(":");
+    if (
+      auto &&
+      stamp === lastDisplay &&
+      data &&
+      $("#sync .good") &&
+      !$("#content").textContent.includes("unavailable")
+    )
+      return;
+    const previous = auto ? $("#filter")?.value : null;
     const html = await content(route, v, offset, head, id);
     if (id !== revision) return;
-    $("#content").innerHTML = html;
+    if ($("#content").innerHTML !== html) $("#content").innerHTML = html;
+    if (
+      previous &&
+      $("#filter") &&
+      Array.from($("#filter").options).some((o) => o.value === previous)
+    ) {
+      $("#filter").value = previous;
+      $("#filter").dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    lastDisplay = stamp;
     $("#sync").innerHTML =
-      '<small><span class="good">Connected</span> &nbsp; · &nbsp; Updated ' +
+      '<small><span class="good">Live</span> &nbsp; · &nbsp; Updated ' +
       new Date().toLocaleTimeString("en-GB") +
       "</small>" +
       (!route
@@ -533,14 +591,18 @@ async function render(auto = false) {
       (auto ? "Showing previous data." : "Check your connection.") +
       "</span><button data-refresh>Retry</button>";
     if (!auto) $("#content").innerHTML = "";
+  } finally {
+    if (liveRoute() && id === revision)
+      refreshTimer = setTimeout(
+        () => {
+          if (!document.hidden) render(true);
+        },
+        current ? 1800 : 6000,
+      );
   }
-  if (!route && id === revision)
-    refreshTimer = setTimeout(() => {
-      if (!document.hidden) render(true);
-    }, 30000);
 }
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !location.hash.replace(/^#\/?/, "")) render(true);
+  if (!document.hidden && liveRoute()) render(true);
 });
 app.onclick = (e) => {
   const tab = e.target.closest("[data-tab]");

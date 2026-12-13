@@ -10,7 +10,7 @@ for f in "${files[@]}";do
  [[ ! -L "$live/$f" && ( ! -e "$live/$f" || -f "$live/$f" ) ]]
 done
 if ! cmp -s "$live/index.html" index.html;then
- echo "17f5407c5901f74cbb4587d5201f005683cab2af7a5c585aa67a510bc0e9b04f  $live/index.html" | sha256sum -c -
+ echo "fa4d010feeae62fc7107febd60a7619dfbc8f6d2cead0a00b585989916d96560  $live/index.html" | sha256sum -c -
 fi
 work=$(mktemp -d /root/arxonPortal.XXXXXXXX)
 cp -a "$live" "$work/original"

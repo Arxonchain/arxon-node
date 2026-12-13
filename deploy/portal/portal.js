@@ -190,16 +190,15 @@ function connect() {
       await attach(p, id);
     });
   bind("wc", async () => {
-    const pid =
-      window.ARXON_PROJECT_ID || localStorage.getItem("arxon-dapp-wc-id");
-    if (!/^[0-9a-f]{32}$/i.test(pid || "")) {
-      dialog.close();
-      location.hash = "developers";
-      message("Set the WalletConnect project ID in Developers.");
-      return;
-    }
+    const pid = "ad97f37c7b1d18d86464a0f3d65c5db2";
     const id = ++epoch;
     $("#pair").textContent = "Opening WalletConnect…";
+    setTimeout(() => {
+      const pair = $("#pair");
+      if (epoch === id && dialog.open && pair && !pair.querySelector("canvas")) {
+        pair.textContent = "Still connecting. Check your internet connection, then close this window and try again.";
+      }
+    }, 15000);
     if (!window["@walletconnect/ethereum-provider"])
       await new Promise((ok, fail) => {
         let s = document.createElement("script");
@@ -224,7 +223,7 @@ function connect() {
         name: "Arxon Portal",
         description: "Arxon Testnet",
         url: "https://app.arxonchain.org",
-        icons: [],
+        icons: ["https://app.arxonchain.org/wordmark.png"],
       },
     });
     if (id !== epoch) return;
@@ -245,6 +244,7 @@ function connect() {
     }
     await attach(p, id);
   });
+  if (!window.ethereum) $("#wc").click();
 }
 $("#connect").onclick = connect;
 const item = (i, t, d, url) =>
@@ -631,11 +631,7 @@ function dev() {
       '<button id="sample">Load example</button></div>',
     "<h2>Wallet tools</h2><p>Sign a fixed test message in your wallet. No transaction is submitted.</p><pre>gm arxon</pre>" +
       btn("sign", "Sign message") +
-      '<p><a href="' +
-      rpc +
-      '">Network settings ↗</a></p><details><summary>WalletConnect settings</summary>' +
-      field("Public project ID", "pid", "From Reown", 32) +
-      '<button id="save">Save on device</button></details>',
+      '<p><a href="https://app.arxonchain.org/rpc.html">Network settings ↗</a></p>',
   );
   $("#sample").onclick = () => {
     $("#target").value = "0x" + "0".repeat(37) + "802";
@@ -649,12 +645,6 @@ function dev() {
       throw Error("Check the address and hex data.");
     out.textContent = "Reading…";
     out.textContent = await call("call", { to, data }, "latest");
-  });
-  bind("save", () => {
-    if (!/^[0-9a-f]{32}$/i.test(val("pid")))
-      throw Error("Enter a valid project ID.");
-    localStorage.setItem("arxon-dapp-wc-id", val("pid"));
-    message("Saved");
   });
   bind("sign", async () => {
     if (!account) return connect();

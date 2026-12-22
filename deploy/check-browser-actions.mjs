@@ -40,3 +40,24 @@ for(const value of ['','0x'+'0'.repeat(40),'0x'+'a'.repeat(40)]) {
 assert.equal(reviews,1);
 assert.equal(typeof send.onclick,'function');
 console.log('PASS Enter, repeat and composition guards, Explorer lookup and repeat navigation, Faucet review without sending');
+
+for(const target of ['explorer','start']) {
+  const scan=target==='explorer';
+  const code=scan?src.slice(src.indexOf('app.onclick = (e) => {'),src.indexOf('  const tab = e.target.closest("[data-tab]")',src.indexOf('app.onclick = (e) => {')))+'};':
+    faucet.slice(faucet.indexOf('$("#paste").onclick'),faucet.indexOf('};',faucet.indexOf('$("#paste").onclick'))+2);
+  for(const text of ['0x'+'b'.repeat(40),'7171','0x'+'a'.repeat(64),'','invalid',null]) {
+    const field={isConnected:true,value:'original',focus(){},dispatchEvent(){},oninput(){}};
+    const button={}, hint={}, app={};
+    vm.runInNewContext(code,{
+      app, Event,input:field,msg(){},$:q=>q==='#hint'?hint:q==='#paste'?button:field,
+      address:x=>/^0x[a-f0-9]{40}$/.test(x),hash:x=>/^0x[a-f0-9]{64}$/.test(x),
+      navigator:{clipboard:{readText:async()=>{if(text===null)throw Error('denied');return text}}}
+    });
+    if(scan) app.onclick({target:{closest:()=>true}});
+    else await button.onclick();
+    await new Promise(resolve=>setImmediate(resolve));
+    const valid=text && (text.length===42 || (scan && (text==='7171'||text.length===66)));
+    assert.equal(field.value,valid?text:'original');
+  }
+}
+console.log('PASS Explorer and Faucet paste, invalid clipboard and denied access');

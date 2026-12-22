@@ -130,7 +130,7 @@ const empty = (t) => '<div class="empty">' + t + "</div>",
     "</h2></div>" +
     text +
     "</section>";
-const search = `<form id="search" class="bar" novalidate>${icon("search")}<input type="search" enterkeyhint="search" autocapitalize="off" required aria-label="Search by address, transaction hash, block number or block hash" placeholder="Address, transaction hash or block" autocomplete="off" spellcheck="false"><button type="submit" class="primary" aria-label="Search"><span class="wide">Search</span>${icon("arrow")}</button></form><div role="alert" class="error" id="hint"></div>`;
+const search = `<form id="search" class="bar" novalidate>${icon("search")}<input type="search" enterkeyhint="search" autocapitalize="off" required aria-label="Search by address, transaction hash, block number or block hash" placeholder="Address, transaction hash or block" autocomplete="off" spellcheck="false"><button type="button" data-arxon-paste>Paste</button><button type="submit" class="primary" aria-label="Search"><span class="wide">Search</span>${icon("arrow")}</button></form><div role="alert" class="error" id="hint"></div>`;
 const title = (name, extra = "") =>
   `<div class="head"><h1>${name}</h1>${extra}<button class="tiny" data-refresh>${icon("refresh")} Refresh</button></div>`;
 async function block(n) {
@@ -605,6 +605,24 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && liveRoute()) render(true);
 });
 app.onclick = (e) => {
+  if (e.target.closest("[data-arxon-paste]")) {
+    const field = $("#search input"), hint = $("#hint");
+    field.focus();
+    hint.textContent = "";
+    void (async () => {
+      try {
+        const text = (await navigator.clipboard.readText()).trim();
+        if (!field.isConnected) return;
+        if (!address(text) && !hash(text) && !/^\d{1,20}$/.test(text)) {
+          hint.textContent = "Copy a public address, full hash or block number first.";
+          return;
+        }
+        field.value = text;
+        field.dispatchEvent(new Event("input", {bubbles:true}));
+      } catch { hint.textContent = "Press and hold the search field, then choose Paste."; }
+    })();
+    return;
+  }
   const tab = e.target.closest("[data-tab]");
   if (tab) {
     document.querySelectorAll("[data-tab]").forEach((b) => {

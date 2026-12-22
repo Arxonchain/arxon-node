@@ -58,10 +58,15 @@ input.oninput = () => {
 };
 $("#paste").onclick = async () => {
   try {
-    input.value = (await navigator.clipboard.readText()).trim();
+    const text = (await navigator.clipboard.readText()).trim();
+    if (!address(text)) {
+      input.focus();
+      return msg("Copy a public 0x wallet address first.");
+    }
+    input.value = text;
     input.oninput();
   } catch {
-    msg("Paste the address into the field.");
+    msg("Press and hold the address field, then choose Paste.");
     input.focus();
   }
 };

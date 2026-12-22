@@ -130,7 +130,7 @@ const empty = (t) => '<div class="empty">' + t + "</div>",
     "</h2></div>" +
     text +
     "</section>";
-const search = `<form id="search" class="bar">${icon("search")}<input required aria-label="Search by address, transaction hash, block number or block hash" placeholder="Address, transaction hash or block" autocomplete="off" spellcheck="false"><button class="primary" aria-label="Search"><span class="wide">Search</span>${icon("arrow")}</button></form><div role="alert" class="error" id="hint"></div>`;
+const search = `<form id="search" class="bar" novalidate>${icon("search")}<input type="search" enterkeyhint="search" autocapitalize="off" required aria-label="Search by address, transaction hash, block number or block hash" placeholder="Address, transaction hash or block" autocomplete="off" spellcheck="false"><button type="submit" class="primary" aria-label="Search"><span class="wide">Search</span>${icon("arrow")}</button></form><div role="alert" class="error" id="hint"></div>`;
 const title = (name, extra = "") =>
   `<div class="head"><h1>${name}</h1>${extra}<button class="tiny" data-refresh>${icon("refresh")} Refresh</button></div>`;
 async function block(n) {
@@ -627,26 +627,47 @@ app.onchange = (e) => {
             e.target.selectedIndex > 0 && d.dataset.kind !== e.target.value),
       );
 };
+function showResult(target) {
+  if (location.hash === target) void render();
+  else location.hash = target;
+  window.scrollTo(0, 0);
+}
+let querySerial = 0;
+app.addEventListener("input", e => { if (e.target.matches("#search input")) ++querySerial; });
 app.onsubmit = async (e) => {
+  if (e.target.id !== "search") return;
+  const serial = ++querySerial;
   e.preventDefault();
   const x = $("#search input").value.trim(),
     hint = $("#hint");
   hint.textContent = "";
-  if (address(x)) location.hash = "#/address/" + x;
-  else if (/^\d{1,20}$/.test(x)) location.hash = "#/block/" + x;
+  $("#search input").blur();
+  if (address(x)) showResult("#/address/" + x);
+  else if (/^\d{1,20}$/.test(x)) showResult("#/block/" + x);
   else if (hash(x)) {
     hint.textContent = "Searching…";
     try {
       const t = await call("getTransactionByHash", x);
-      if (hint.isConnected) {
+      if (serial === querySerial && hint.isConnected) {
         hint.textContent = "";
-        location.hash = "#/" + (t ? "tx" : "block") + "/" + x;
+        showResult("#/" + (t ? "tx" : "block") + "/" + x);
       }
     } catch {
-      hint.textContent = "Search unavailable. Try again.";
+      if (serial === querySerial) hint.textContent = "Search unavailable. Try again.";
     }
   } else
     hint.textContent = "Enter a block number, a 0x address or a full hash.";
 };
 window.onhashchange = () => render();
 render();
+
+// Some Android keyboards deliver Enter without a native form submission.
+document.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 ||
+      event.defaultPrevented || !event.target.matches?.("#search input")) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  const form = event.target.form;
+  if (form.requestSubmit) form.requestSubmit();
+  else form.querySelector('button[type="submit"]').click();
+});

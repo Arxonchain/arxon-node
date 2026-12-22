@@ -7,10 +7,10 @@ try {
   );
 } catch {}
 app.innerHTML = `<div class="split"><div class="stack"><section class="claim"><div class="hero faucetHero"><div><div class="label">Testnet faucet</div><h1>Get 1 tARX</h1><p>One claim per address per day</p></div><img class="coin" src="./arxonlogo.webp" alt="" decoding="async" hidden></div>
-<form id="claim"><div class="head"><label for="addr">Wallet address</label><button type="button" id="connect" class="tiny">${icon("wallet")} Use wallet</button></div>
-<div class="bar"><input id="addr" placeholder="Enter a 0x address" autocomplete="off" spellcheck="false" required><button type="button" id="paste">Paste</button></div>
+<form id="claim" novalidate><div class="head"><label for="addr">Wallet address</label><button type="button" id="connect" class="tiny">${icon("wallet")} Use wallet</button></div>
+<div class="bar"><input id="addr" enterkeyhint="go" autocapitalize="off" placeholder="Enter a 0x address" autocomplete="off" spellcheck="false" required><button type="button" id="paste">Paste</button></div>
 <p id="msg" role="status"></p><small>Test tokens have no monetary value.</small>
-<button id="review" class="primary full">Review request ${icon("arrow")}</button></form><div id="result" role="status"></div></section>
+<button type="submit" id="review" class="primary full">Review request ${icon("arrow")}</button></form><div id="result" role="status"></div></section>
 <section><div class="head"><h2>Request history</h2><button id="clear" class="tiny">Clear</button></div><small>Saved in this browser only</small><div id="history"></div></section></div>
 <div class="stack"><section><div class="head"><h2 class="line">${icon("network")} Network details</h2></div>${network()}</section>
 <section><div class="head"><h2>Common questions</h2></div>
@@ -65,9 +65,12 @@ $("#paste").onclick = async () => {
     input.focus();
   }
 };
+if (!window.ethereum?.request) $("#connect").textContent = "How to receive";
 $("#connect").onclick = async () => {
-  if (!window.ethereum?.request)
-    return msg("Open in a wallet browser or paste your address.");
+  if (!window.ethereum?.request) {
+    input.focus();
+    return msg("Copy your public address from Wallet → Testnet → Receive, then paste it here.");
+  }
   try {
     const [a] = await ethereum.request({ method: "eth_requestAccounts" });
     if (!address(a)) throw Error();
@@ -81,6 +84,7 @@ let busy = false;
 $("#claim").onsubmit = (e) => {
   e.preventDefault();
   if (busy) return;
+  input.blur();
   const a = input.value.trim();
   if (!address(a) || !EVM.isAddress(a) || /^0x0+$/.test(a))
     return msg("Enter a valid 0x wallet address with 40 hex characters.");
@@ -167,3 +171,14 @@ $("#claim").onsubmit = (e) => {
     }
   };
 };
+
+// Some Android keyboards deliver Enter without a native form submission.
+document.addEventListener("keydown", event => {
+  if (event.key !== "Enter" || event.isComposing || event.keyCode === 229 ||
+      event.defaultPrevented || !event.target.matches?.("#claim input")) return;
+  event.preventDefault();
+  if (event.repeat) return;
+  const form = event.target.form;
+  if (form.requestSubmit) form.requestSubmit();
+  else form.querySelector('button[type="submit"]').click();
+});

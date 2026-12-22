@@ -852,3 +852,35 @@ section + section {
 .faucetHero .coin {width:min(32%,146px);height:auto;aspect-ratio:1;object-fit:contain;flex:none;pointer-events:none}
 .faucetHero h1 {font-size:clamp(22px,10cqi,42px);white-space:nowrap}
 .faucetHero p {font-size:clamp(12px,4cqi,14px);margin-bottom:0}
+
+/* Independent scale keeps layout transforms intact. Disabled controls never animate. */
+:where(button, a[href], [role="button"], [role="tab"], [role="switch"]) {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  scroll-margin-block: 16px 114px;
+}
+:where(input,textarea,select) { scroll-margin-block: 80px 124px; }
+:where(button, a[href], [role="button"], [role="tab"], [role="switch"]):focus-visible {
+  outline: 2px solid #accafe;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, a[href], [role="button"], [role="tab"], [role="switch"]):not(:disabled):not([aria-disabled="true"]):not(.press) {
+    transition: scale 210ms cubic-bezier(.2,.85,.3,1.25), filter 160ms ease-out, background-color 160ms ease;
+  }
+  :where(button, a[href], [role="button"], [role="tab"], [role="switch"]):not(:disabled):not([aria-disabled="true"]):not(.press):active {
+    scale: .974;
+    filter: brightness(.86);
+    transition-duration: 65ms;
+  }
+  dialog[open], [role="dialog"][aria-modal="true"]:not([data-state="closed"]) {
+    animation: arxon-sheet-in 210ms cubic-bezier(.22,.85,.3,1);
+  }
+}
+@keyframes arxon-sheet-in { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: 0 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .press:active { transform: none; }
+}
+
+.bar button svg, .primary svg { pointer-events:none; }
+@media(max-width:760px){main{padding-bottom:calc(112px + env(safe-area-inset-bottom))} .bar button {min-height:44px;min-width:44px} }

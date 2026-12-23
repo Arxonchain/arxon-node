@@ -19,6 +19,8 @@ let provider = null;
 function esc(s) {
   return String(s)
     .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 }
@@ -28,7 +30,7 @@ function paint(html) {
 }
 
 function projectId() {
-  return (localStorage.getItem(KEY) || '').trim();
+  return (localStorage.getItem(KEY) || (siteOrg ? 'ad97f37c7b1d18d86464a0f3d65c5db2' : '')).trim();
 }
 
 async function saveId() {
@@ -70,8 +72,9 @@ async function connect() {
     p.on('display_uri', (uri) => {
       paint(`
         <div class="card">
-          <div class="kicker">Paste in Arxon wallet</div>
-          <p class="muted">Open Connect, paste this URI, then Approve.</p>
+          <div class="kicker">Approve in Arxon Wallet</div>
+          ${siteOrg && /^wc:[a-f0-9]{64}@2[?]/i.test(uri) ? `<a id="arxonPair" style="display:block;text-align:center;padding:14px;background:#accafe;color:#080d16;border-radius:16px" href="${esc(uri)}">Connect on this phone</a>` : ''}
+          <p class="muted">Or copy the link into Wallet Connect. Review the request before approving.</p>
           <div class="uri mono" id="uri">${esc(uri)}</div>
           <button type="button" id="copy">Copy URI</button>
         </div>
@@ -147,12 +150,12 @@ async function screen() {
   }
 
   paint(`
-    <div class="card">
-      <div class="kicker">Project ID</div>
+    <details class="card">
+      <summary>Advanced connection settings</summary>
       <p class="muted">Same Reown Cloud id as Settings in the Arxon wallet.</p>
       <input id="pid" class="mono" spellcheck="false" placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" value="${esc(id)}" />
       <button type="button" id="save">Save id</button>
-    </div>
+    </details>
     ${
       address
         ? `<div class="card">
@@ -166,7 +169,7 @@ async function screen() {
           </div>`
         : `<div class="card">
             <div class="kicker">Connect</div>
-            <p class="muted">Creates a wc: URI. Pair it in the Arxon wallet on this phone or another device.</p>
+            <p class="muted">Connect in a regular Arxon browser tab. Review permissions in your wallet.</p>
             <button type="button" id="go" ${id ? '' : 'disabled'}>Connect Arxon wallet</button>
           </div>`
     }
@@ -209,3 +212,4 @@ async function screen() {
 }
 
 void screen();
+

@@ -10,7 +10,7 @@ for f in "${files[@]}";do
  [[ ! -L "$live/$f" && ( ! -e "$live/$f" || -f "$live/$f" ) ]]
 done
 if ! cmp -s "$live/index.html" index.html;then
- echo "5451bb469a79eac1c761041f5c14124e92c7ea5dd5ad15bf689032edaab4c9e0  $live/index.html" | sha256sum -c -
+ echo "947644af47afa17023304f000b6e7fcba4a0f9368c7c244b9e2dd2c4795a121c  $live/index.html" | sha256sum -c -
 fi
 work=$(mktemp -d /root/arxonPortal.XXXXXXXX)
 curl -fsSL --proto '=https' --max-time 60 --retry 2 https://cdn.jsdelivr.net/npm/@walletconnect/ethereum-provider@2.21.4/dist/index.umd.js -o "$work/sdk"

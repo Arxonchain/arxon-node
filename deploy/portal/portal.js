@@ -129,36 +129,115 @@ dialog.onclose = () => {
 function walletButton() {
   $("#connect").textContent = account ? short(account) : "Connect wallet";
 }
+// Store only the transport choice. The SDK or wallet owns the actual grant.
+const choiceKey = "arxon.portal.resume.v1";
+let choice = "", kitTask, wcProvider, connecting = false, restoring = false;
+try {
+  choice = localStorage.getItem(choiceKey) || localStorage.getItem("arxon.portal.connector") || "";
+} catch {}
+function remember(value) {
+  choice = value;
+  try { localStorage.setItem(choiceKey, value); } catch {}
+}
+function walletKit() {
+  if (!kitTask) kitTask = (async () => {
+    const pid = "ad97f37c7b1d18d86464a0f3d65c5db2";
+    if (!window["@walletconnect/ethereum-provider"])
+      await new Promise((ok, fail) => {
+        let s = document.createElement("script");
+        s.crossOrigin = "anonymous";
+        s.integrity =
+          "sha384-J1yPqqy22iVi/xFK34anbPsZV6lINF4GlHpXKNNvFQs6tdT2YjkUUuFexdAfhwYD";
+        s.src =
+          "./walletconnect-2.21.4.js";
+        s.onload = ok;
+        s.onerror = () => fail(Error("WalletConnect could not load."));
+        document.head.append(s);
+      });
+    const p = await window[
+      "@walletconnect/ethereum-provider"
+    ].EthereumProvider.init({
+      projectId: pid,
+      chains: [chain],
+      methods: ["eth_sendTransaction", "personal_sign"],
+      showQrModal: false,
+      rpcMap: { 7171: rpc },
+      metadata: {
+        name: "Arxon Portal",
+        description: "Arxon Testnet",
+        url: "https://app.arxonchain.org",
+        icons: ["https://app.arxonchain.org/wordmark.png"],
+      },
+    });
+    wcProvider = p;
+    return p;
+  })().catch(error => { kitTask = null; throw error; });
+  return kitTask;
+}
+let unsubscribe = () => {};
 function reset() {
+  epoch++;
+  unsubscribe();
   account = "";
   provider = null;
   walletButton();
   dialog.close();
   render();
 }
+function authorized(p, addr) {
+  if (p !== wcProvider) return true;
+  const session = p.session;
+  return session?.expiry > Date.now() / 1000 &&
+    Object.values(session.namespaces || {}).some(ns =>
+      ns.accounts?.some(a => a.toLowerCase() === 'eip155:' + chain + ':' + addr.toLowerCase()));
+}
 async function check(p) {
   const [net, accounts] = await Promise.all([
     p.request({ method: "eth_chainId" }),
-    p.session && p.accounts?.length ? p.accounts : p.request({ method: "eth_accounts" }),
+    p === wcProvider ? p.accounts : p.request({ method: "eth_accounts" }),
   ]);
-  if (Number(net) !== chain || !valid(accounts[0]))
+  if (Number(net) !== chain || !valid(accounts?.[0]) || !authorized(p, accounts[0]))
     throw Error("Select Arxon Testnet in your wallet.");
   return accounts[0];
 }
-async function attach(p, id) {
+async function attach(p, id, silent = false) {
   const addr = await check(p);
-  if (id !== epoch || !dialog.open) return;
+  if (id !== epoch || (silent ? dialog.open : !dialog.open) || !authorized(p, addr)) return;
+  unsubscribe();
   provider = p;
   account = addr;
-  for (const event of ["disconnect", "accountsChanged", "chainChanged"])
-    p.on?.(event, () => {
-      if (p === provider) reset();
-    });
-  dialog.close();
+  remember(p === wcProvider ? "wc" : "direct");
+  const handlers = {
+    disconnect: () => { if (p === provider) reset(); },
+    accountsChanged: list => {
+      if (p === provider && list?.[0]?.toLowerCase() !== addr.toLowerCase()) reset();
+    },
+    chainChanged: net => { if (p === provider && Number(net) !== chain) reset(); },
+  };
+  for (const [name, fn] of Object.entries(handlers)) p.on?.(name, fn);
+  unsubscribe = () => {
+    for (const [name, fn] of Object.entries(handlers)) p.removeListener?.(name, fn);
+    unsubscribe = () => {};
+  };
+  if (!silent) dialog.close();
   walletButton();
   render();
 }
+async function restoreSession() {
+  if (restoring || connecting || document.hidden || dialog.open || provider || choice === "off") return;
+  const id = epoch;
+  restoring = true;
+  try {
+    const direct = choice === "direct" || (!choice && window.ethereum?.isArxon);
+    const p = direct ? window.ethereum : await walletKit();
+    if (!p || id !== epoch || (!direct && !p.session)) return;
+    await attach(p, id, true);
+  } catch {
+    // No prompts, fresh pairings or grant removal on a failed background read.
+  } finally { restoring = false; }
+}
 function connect() {
+  epoch++;
   if (account) {
     show(
       "<h2>Connected wallet</h2><pre>" +
@@ -167,8 +246,9 @@ function connect() {
     );
     bind("disconnect", async () => {
       let p = provider;
+      remember("off");
       reset();
-      if (!p.isMetaMask && p.session) await p.disconnect?.();
+      if (p === wcProvider || p.isArxon) await p.disconnect?.();
     });
     return;
   }
@@ -190,7 +270,6 @@ function connect() {
       await attach(p, id);
     });
   bind("wc", async () => {
-    const pid = "ad97f37c7b1d18d86464a0f3d65c5db2";
     const id = ++epoch;
     $("#pair").textContent = "Opening WalletConnect…";
     let stage = "Loading the wallet library";
@@ -200,38 +279,9 @@ function connect() {
         pair.textContent = stage + " is taking longer than expected. Close and retry or try a different network.";
       }
     }, 15000);
-    if (!window["@walletconnect/ethereum-provider"])
-      await new Promise((ok, fail) => {
-        let s = document.createElement("script");
-        s.crossOrigin = "anonymous";
-        s.integrity =
-          "sha384-J1yPqqy22iVi/xFK34anbPsZV6lINF4GlHpXKNNvFQs6tdT2YjkUUuFexdAfhwYD";
-        s.src =
-          "./walletconnect-2.21.4.js";
-        s.onload = ok;
-        s.onerror = () => fail(Error("WalletConnect could not load."));
-        document.head.append(s);
-      });
+    const p = await walletKit();
     if (id !== epoch || !dialog.open) return;
-    stage = "Starting WalletConnect";
-    $("#pair").textContent = stage + "…";
-    const p = await window[
-      "@walletconnect/ethereum-provider"
-    ].EthereumProvider.init({
-      projectId: pid,
-      chains: [chain],
-      methods: ["eth_sendTransaction", "personal_sign"],
-      showQrModal: false,
-      rpcMap: { 7171: rpc },
-      metadata: {
-        name: "Arxon Portal",
-        description: "Arxon Testnet",
-        url: "https://app.arxonchain.org",
-        icons: ["https://app.arxonchain.org/wordmark.png"],
-      },
-    });
-    if (id !== epoch) return;
-    p.on("display_uri", async (uri) => {
+    const display = async (uri) => {
       if (id !== epoch || !dialog.open || !uri.startsWith("wc:")) return;
       $("#pair").innerHTML =
         '<canvas></canvas><p>Scan with your wallet or paste the link into Connect. Keep this link private.</p><button id="copy">Copy link</button>';
@@ -249,15 +299,25 @@ function connect() {
         $("#copy").textContent = "Copied";
       });
       await QR.toCanvas($("canvas"), uri, { width: 256 });
-    });
+    };
+    if (p.session && p.session.expiry <= Date.now() / 1000) await p.disconnect();
+    if (id !== epoch || !dialog.open) return;
     if (!p.session) {
+      if (connecting) throw Error("A pairing is already pending. Close and reload to start over.");
       stage = "Connecting to the WalletConnect relay";
       $("#pair").textContent = stage + "…";
-      await p.connect();
-    }
-    if (id !== epoch) {
-      await p.disconnect();
-      return;
+      connecting = true;
+      p.on("display_uri", display);
+      try {
+        await p.connect();
+        if (id !== epoch || !dialog.open) {
+          await p.disconnect();
+          return;
+        }
+      } finally {
+        connecting = false;
+        p.removeListener?.("display_uri", display);
+      }
     }
     await attach(p, id);
   });
@@ -704,7 +764,22 @@ onhashchange = () => {
   scrollTo(0, 0);
 };
 render();
+function resumePortal() {
+  if (document.hidden || dialog.open) return;
+  if (provider && !authorized(provider, account)) reset();
+  if (!provider) void restoreSession();
+}
+window.addEventListener("online", resumePortal);
+window.addEventListener("pageshow", resumePortal);
+document.addEventListener("visibilitychange", resumePortal);
+if (window.ethereum?.isArxon) {
+  window.ethereum.on("accountsChanged", list => {
+    if (list?.length && choice !== "wc") setTimeout(resumePortal, 0);
+  });
+}
+resumePortal();
 setInterval(() => {
+  if (provider && !authorized(provider, account)) reset();
   if (!document.hidden && page === "Overview") refresh();
 }, 8000);
 setInterval(() => {

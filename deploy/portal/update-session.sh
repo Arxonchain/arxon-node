@@ -10,8 +10,8 @@ if cmp -s portal.js "$live/portal.js" && cmp -s index.html "$live/index.html"; t
   echo "Session update already installed"
   exit 0
 fi
-echo "947644af47afa17023304f000b6e7fcba4a0f9368c7c244b9e2dd2c4795a121c  $live/index.html" | sha256sum -c -
-echo "cf51f67c422e6a1c3eb425ed5addd33557a383810a60c3c3b2568f9defbefc18  $live/portal.js" | sha256sum -c -
+echo "75338bdf8cb279f26562dd40f9330dfd15242944942a556f64ee399c46ce8c2b  $live/index.html" | sha256sum -c -
+echo "e50f3d34c8751a966396256a75a4cabf0c9651667b928a5652b53bbd1a54b06e  $live/portal.js" | sha256sum -c -
 work=$(mktemp -d /root/arxonSession.XXXXXXXX)
 cp -a "$live/portal.js" "$live/index.html" "$work/"
 cat > "$work/restore.sh" <<'RESTORE'
@@ -26,7 +26,7 @@ for f in portal.js index.html; do
   install -m 644 "$f" "$work/new"
   mv -f "$work/new" "$live/$f"
 done
-curl -fsS --max-time 10 -H 'Host: app.arxonchain.org' 'http://127.0.0.1:8787/portal.js?v=7174' | cmp - portal.js
+curl -fsS --max-time 10 -H 'Host: app.arxonchain.org' 'http://127.0.0.1:8787/portal.js?v=7175' | cmp - portal.js
 curl -fsS --max-time 10 -H 'Host: app.arxonchain.org' http://127.0.0.1:8787/ | cmp - index.html
 trap - ERR
 echo "Portal session update installed and origin verified"
